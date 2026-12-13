@@ -1,0 +1,162 @@
+# RustEnv
+
+[![Contributors](https://img.shields.io/github/contributors/nursahid/rustenv)](https://github.com/nursahid/rustenv/graphs/contributors)
+[![Issues](https://img.shields.io/github/issues/nursahid/rustenv)](https://github.com/nursahid/rustenv/issues)
+[![Pull Requests](https://img.shields.io/github/issues-pr/nursahid/rustenv)](https://github.com/nursahid/rustenv/pulls)
+[![Forks](https://img.shields.io/github/forks/nursahid/rustenv?style=social)](https://github.com/nursahid/rustenv/network/members)
+[![Stars](https://img.shields.io/github/stars/nursahid/rustenv?style=social)](https://github.com/nursahid/rustenv/stargazers)
+[![License](https://img.shields.io/github/license/nursahid/rustenv)](https://github.com/nursahid/rustenv/blob/main/LICENSE)
+
+Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis data, runtime bahasa pemrograman, hingga model AI lokal — dalam satu jendela. Dibangun ulang secara *clean-room* menggunakan **Rust** dan **egui / eframe** dengan dependensi minimal, terinspirasi dari FlyEnv.
+
+**Pembuat Pertama:** Nur Sahid
+
+---
+
+## Tangkapan Layar
+
+### Home
+![Halaman Home RustEnv](capture/01-home.png)
+
+### Console
+![Halaman Console RustEnv](capture/02-console.png)
+
+### Sites
+![Halaman Sites RustEnv](capture/03-sites.png)
+
+### Settings
+![Halaman Settings RustEnv](capture/04-settings.png)
+
+### Database Admin (`rustadmin`)
+![Halaman Database Admin RustEnv](capture/05-rustadmin.png)
+
+### AI Chat Lokal
+![Halaman AI Chat RustEnv](capture/06-ai-chat.png)
+
+---
+
+## Fitur Utama
+
+- **Katalog 47 Layanan dalam 6 Grup**
+  - **AI**: Ollama, llama.cpp, n8n, Hermes, OpenClaw
+  - **Language & Runtime**: PHP, Node.js, Python, Rust, Go, Java, Ruby, Deno, Bun, .NET, Flutter, Gradle
+  - **Database**: MySQL, MariaDB, PostgreSQL, MongoDB, Redis, Memcached, ClickHouse, RabbitMQ, dll.
+  - **Servers**: Nginx, Apache, Caddy, FrankenPHP, MinIO, Mailpit, Podman, Cloudflared, dll.
+  - **Search**: Elasticsearch, Meilisearch, Typesense, ZincSearch
+  - **Other**: Git, AI Chat
+- **Home & Startup Groups**: Ringkasan informasi sistem Windows (versi OS, CPU, jumlah core, RAM, uptime) serta grup startup siap pakai (*Web stack*, *Data & cache*, *Local AI*) yang bisa dibuat, diubah, dan dijalankan sekaligus.
+- **Console**: Tab *Services* dan *Running* yang terkelompok sesuai sidebar, dilengkapi pemeriksaan port aktif.
+- **Sites**: Pengelolaan daftar situs lokal beserta domain dan folder root.
+- **AI Chat Lokal**: Antarmuka chat untuk server model lokal yang kompatibel dengan API OpenAI (`POST /v1/chat/completions`) menggunakan soket TCP standar Rust tanpa crate HTTP tambahan.
+- **Database Admin (`rustadmin`)**: Halaman antarmuka manajemen MySQL, MariaDB, dan PostgreSQL (skema, editor SQL, tabel hasil berhalaman, dan ekspor CSV).
+- **Tools Workbench**: 7 utilitas pemrosesan teks offline tanpa jaringan:
+  1. Value Decoder (Base64, percent-encoding, hex)
+  2. HTML Extractor (komentar, tag, atribut)
+  3. URL List Cleaner (deduplikasi, pengurutan, normalisasi)
+  4. Host Builder (`host:port`)
+  5. Digest (SHA-256)
+  6. JWT Token Reader
+  7. Secret Scanner
+- **Gerbang Web GUI**: Tombol pembuka antarmuka web bawaan untuk layanan seperti `n8n`, `OpenClaw`, dan `llama.cpp`, dengan pemeriksaan keberadaan biner, status layanan, dan port aktif terlebih dahulu.
+- **Kustomisasi & Dwibahasa**: Mendukung Bahasa Indonesia dan Bahasa Inggris, tema gelap/terang, serta 6 pilihan warna judul dialog yang tersimpan di `%APPDATA%\RustEnv\settings.ini`.
+
+---
+
+## Teknologi
+
+- **Bahasa**: Rust (Edition 2021)
+- **GUI**: `eframe` 0.29 (`glow`, `default_fonts`), `egui` 0.29
+- **Gambar & Ikon**: `image` 0.25 (`png`), ditambah `build.rs` untuk menyematkan ikon aplikasi Windows via `rc.exe`
+- **Installer Windows**: Inno Setup 7 (`app/RustEnv.iss`)
+
+---
+
+## Struktur Proyek
+
+```text
+rustenv/
+├── README.md
+├── docs/
+│   └── audit-refaktorisasi-rustenv.md   # Audit teknis dan rencana refaktorisasi
+└── app/
+    ├── Cargo.toml                       # Konfigurasi paket Rust
+    ├── build.rs                         # Skrip build ikon & font
+    ├── RustEnv.iss                      # Skrip installer Inno Setup (Windows x64)
+    ├── MECHANICS.md                     # Dokumentasi detail cara kerja & desain
+    ├── assets/brand/                    # Logo, ikon (.png, .ico, .svg)
+    ├── data/<id>/bin/                   # Folder biner & skrip launcher per layanan
+    ├── distribution/                    # Hasil build installer & catatan distribusi
+    └── src/
+        ├── main.rs                      # Entry point, state aplikasi, dan rendering UI
+        ├── model.rs                     # Model data layanan, palet warna, dan jadwal
+        ├── theme.rs                     # Token desain, tipografi, dan gaya tampilan
+        ├── brand.rs                     # Generator logo dan ikon RustEnv
+        ├── icons.rs                     # Ikon vektor bawaan
+        ├── bins.rs                      # Pemindai status biner (Ready/Launcher/Missing/Page)
+        ├── chat.rs                      # Klien chat OpenAI-compatible via TCP standar
+        ├── admin.rs                     # Antarmuka manajemen basis data
+        ├── workbench.rs                 # 7 utilitas teks di halaman Tools
+        └── localserve.rs                # Server HTTP loopback ringan internal
+```
+
+---
+
+## Cara Membangun dan Menjalankan
+
+Pastikan toolchain Rust (`cargo` dan `rustc`) sudah terpasang. Semua perintah dijalankan dari folder `app/`:
+
+```powershell
+cd app
+
+# Build versi debug
+cargo build
+
+# Jalankan aplikasi
+cargo run
+
+# Build versi rilis
+cargo build --release
+
+# Jalankan unit test
+cargo test
+```
+
+### Opsi Baris Perintah (CLI)
+
+Binary `rustenv` mendukung beberapa flag untuk membuka halaman tertentu atau mengambil tangkapan layar otomatis:
+
+| Flag | Fungsi |
+| :--- | :--- |
+| `--page <nama>` | Membuka halaman langsung (`home`, `console`, `sites`, `tools`, `settings`, `chat`, `admin`) |
+| `--svc <id>` | Membuka halaman detail layanan tertentu (contoh: `--svc n8n`) |
+| `--activate <id>` | Mengaktifkan layanan sebelum menangkap layar |
+| `--gui <id>` | Membuka halaman layanan dengan dialog langkah instalasi aktif |
+| `--screenshot <file.png>` | Merender satu frame ke file PNG, mencetak dimensi layout, lalu keluar |
+
+---
+
+## Membangun Installer Windows
+
+RustEnv menyediakan skrip Inno Setup di `app/RustEnv.iss` untuk pemasangan *per-user* ke `%LOCALAPPDATA%\Programs\RustEnv` (tanpa memerlukan hak administrator):
+
+```powershell
+cd app
+cargo build --release
+"C:\Program Files\Inno Setup 7\ISCC.exe" RustEnv.iss
+```
+
+Hasil installer akan ditulis ke `app/distribution/RustEnv-Setup-0.1.0.exe`.
+
+---
+
+## Catatan Status Proyek
+
+- **Tidak ada pengunduhan biner otomatis**: RustEnv tidak mengunduh maupun menyertakan biner layanan (seperti `nginx`, `php`, `mysqld`, dll.). Panel membedakan status secara jujur antara `Ready` (biner tersedia di `data/<id>/bin/`), `Launcher` (hanya skrip `start-<id>.cmd`), `Missing`, dan `Page`.
+- Untuk penjelasan arsitektur dan batasan secara lengkap, lihat [app/MECHANICS.md](app/MECHANICS.md).
+- Untuk temuan audit kode dan rencana pengembangan lanjutan, lihat [docs/audit-refaktorisasi-rustenv.md](docs/audit-refaktorisasi-rustenv.md).
+
+---
+
+## Pembuat
+
+- **Pembuat Pertama**: Nur Sahid
