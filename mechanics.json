@@ -1,0 +1,1217 @@
+{
+  "version": 1,
+  "values": [
+    {
+      "name": "mysql_default_port",
+      "group": "mysql",
+      "value": 3306,
+      "unit": "port",
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, default port constant"
+    },
+    {
+      "name": "mysql_default_socket",
+      "group": "mysql",
+      "value": "/tmp/mysql.sock",
+      "unit": "path",
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, default socket"
+    },
+    {
+      "name": "mysql_config_filename",
+      "group": "mysql",
+      "value": "my-<major>.<minor>.cnf",
+      "unit": "file name",
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, config file builder"
+    },
+    {
+      "name": "mysql_config_bind_address",
+      "group": "mysql",
+      "value": "bind-address = 127.0.0.1",
+      "unit": "config line",
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, generated [mysqld] block"
+    },
+    {
+      "name": "mysql_config_sql_mode",
+      "group": "mysql",
+      "value": "sql-mode=NO_ENGINE_SUBSTITUTION",
+      "unit": "config line",
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, generated [mysqld] block"
+    },
+    {
+      "name": "mysql_log_files",
+      "group": "mysql",
+      "value": "error.log,slow.log",
+      "unit": "file names",
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, log paths"
+    },
+    {
+      "name": "mysql_password_retries",
+      "group": "mysql",
+      "value": 3,
+      "unit": "attempts",
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, mysqladmin password loop"
+    },
+    {
+      "name": "mysql_password_retry_wait",
+      "group": "mysql",
+      "value": 1000,
+      "unit": "ms",
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, mysqladmin password loop"
+    },
+    {
+      "name": "mysql_default_root_password",
+      "group": "mysql",
+      "value": "root",
+      "unit": "text",
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, default password"
+    },
+    {
+      "name": "mysql_old_install_cutoff",
+      "group": "mysql",
+      "value": 57,
+      "unit": "version number",
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, branch between mysql_install_db and --initialize-insecure"
+    },
+    {
+      "name": "windows_start_script",
+      "group": "windows",
+      "value": "start-<id>.cmd",
+      "unit": "file name",
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, Windows start helper"
+    },
+    {
+      "name": "windows_start_script_codepage",
+      "group": "windows",
+      "value": 65001,
+      "unit": "code page",
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, chcp line in start helper"
+    },
+    {
+      "name": "nginx_pid_file",
+      "group": "nginx",
+      "value": "common/logs/nginx.pid",
+      "unit": "path",
+      "source": "dist/electron/fork-chunks/Nginx-7R4RF36B.mjs, pid path"
+    },
+    {
+      "name": "nginx_config_file",
+      "group": "nginx",
+      "value": "common/conf/nginx.conf",
+      "unit": "path",
+      "source": "dist/electron/fork-chunks/Nginx-7R4RF36B.mjs, config path"
+    },
+    {
+      "name": "nginx_log_files",
+      "group": "nginx",
+      "value": "error.log,access.log",
+      "unit": "file names",
+      "source": "dist/electron/fork-chunks/Nginx-7R4RF36B.mjs, log paths"
+    },
+    {
+      "name": "nginx_php_enable_file",
+      "group": "nginx",
+      "value": "enable-php-<version>.conf",
+      "unit": "file name",
+      "source": "dist/electron/fork-chunks/Nginx-7R4RF36B.mjs, template tmpl/enable-php.conf with ##VERSION##"
+    },
+    {
+      "name": "nginx_start_argument_shape",
+      "group": "nginx",
+      "value": "-p <common> -e <errlog> -c <conf> -g \"pid ...;error_log ...;daemon off;\"",
+      "unit": "argument list",
+      "source": "dist/electron/fork-chunks/Nginx-7R4RF36B.mjs, start command"
+    },
+    {
+      "name": "nginx_start_poll_attempts",
+      "group": "nginx",
+      "value": 10,
+      "unit": "attempts",
+      "source": "dist/electron/fork-chunks/Nginx-7R4RF36B.mjs, pid wait loop"
+    },
+    {
+      "name": "nginx_start_poll_interval",
+      "group": "nginx",
+      "value": 500,
+      "unit": "ms",
+      "source": "dist/electron/fork-chunks/Nginx-7R4RF36B.mjs, pid wait loop"
+    },
+    {
+      "name": "nginx_config_dump_timeout",
+      "group": "nginx",
+      "value": 5000,
+      "unit": "ms",
+      "source": "dist/electron/fork-chunks/Nginx-7R4RF36B.mjs, nginx -T call"
+    },
+    {
+      "name": "start_transition_duration",
+      "group": "simulation",
+      "value": 550,
+      "unit": "ms",
+      "estimated": true
+    },
+    {
+      "name": "stop_transition_duration",
+      "group": "simulation",
+      "value": 450,
+      "unit": "ms",
+      "estimated": true
+    },
+    {
+      "name": "port_probe_timeout",
+      "group": "simulation",
+      "value": 50,
+      "unit": "ms",
+      "estimated": true
+    },
+    {
+      "name": "php_fpm_port",
+      "group": "ports",
+      "value": 9000,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "postgresql_port",
+      "group": "ports",
+      "value": 5432,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "mariadb_port",
+      "group": "ports",
+      "value": 3307,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "redis_port",
+      "group": "ports",
+      "value": 6379,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "mongodb_port",
+      "group": "ports",
+      "value": 27017,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "clickhouse_port",
+      "group": "ports",
+      "value": 8123,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "memcached_port",
+      "group": "ports",
+      "value": 11211,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "rabbitmq_port",
+      "group": "ports",
+      "value": 5672,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "rabbitmq_management_port",
+      "group": "ports",
+      "value": 15672,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "elasticsearch_port",
+      "group": "ports",
+      "value": 9200,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "meilisearch_port",
+      "group": "ports",
+      "value": 7700,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "typesense_port",
+      "group": "ports",
+      "value": 8108,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "minio_port",
+      "group": "ports",
+      "value": 9000,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "consul_port",
+      "group": "ports",
+      "value": 8500,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "ollama_port",
+      "group": "ports",
+      "value": 11434,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "mailpit_smtp_port",
+      "group": "ports",
+      "value": 1025,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "mailpit_http_port",
+      "group": "ports",
+      "value": 8025,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "cron_next_run_search_days",
+      "group": "scheduler",
+      "value": 366,
+      "unit": "days",
+      "estimated": true
+    },
+    {
+      "name": "cron_fields",
+      "group": "scheduler",
+      "value": "minute hour day month weekday",
+      "unit": "field order",
+      "estimated": true
+    },
+    {
+      "name": "binary_function_count",
+      "group": "binary",
+      "value": 48580,
+      "unit": "functions",
+      "source": "FlyEnv.exe, core_overview_show (analysis stopped at an instruction limit)"
+    },
+    {
+      "name": "binary_string_count",
+      "group": "binary",
+      "value": 202860,
+      "unit": "strings",
+      "source": "FlyEnv.exe, core_overview_show"
+    },
+    {
+      "name": "binary_import_count",
+      "group": "binary",
+      "value": 1260,
+      "unit": "imports from 57 libraries",
+      "source": "FlyEnv.exe, core_overview_show"
+    },
+    {
+      "name": "app_search_path_folders",
+      "group": "binary",
+      "value": 4,
+      "unit": "branch cases",
+      "source": "FlyEnv.exe 0x140401b10, decompiled pseudo-C (folder word chosen by an integer at [rcx+8])"
+    },
+    {
+      "name": "app_search_path_bundle_file",
+      "group": "binary",
+      "value": "app.asar",
+      "unit": "file name",
+      "source": "FlyEnv.exe 0x140401b10, decompiled (string at 0x14a73e706)"
+    },
+    {
+      "name": "app_search_path_default_bundle_file",
+      "group": "binary",
+      "value": "default_app.asar",
+      "unit": "file name",
+      "source": "FlyEnv.exe 0x140401b10, decompiled (string at 0x14a73e70f)"
+    },
+    {
+      "name": "app_search_path_js_field",
+      "group": "binary",
+      "value": "appSearchPaths",
+      "unit": "private field name",
+      "source": "FlyEnv.exe 0x140401b10, decompiled (SetPrivate call)"
+    },
+    {
+      "name": "app_search_path_js_field_only_asar",
+      "group": "binary",
+      "value": "appSearchPathsOnlyLoadASAR",
+      "unit": "private field name",
+      "source": "FlyEnv.exe 0x140401b10, decompiled (SetPrivate call)"
+    },
+    {
+      "name": "app_search_path_fuse_check",
+      "group": "binary",
+      "value": "IsOnlyLoadAppFromAsarEnabled",
+      "unit": "imported function",
+      "source": "FlyEnv.exe 0x140401b10, decompiled (electron fuse check)"
+    },
+    {
+      "name": "llamacpp_binary",
+      "group": "llamacpp",
+      "value": "llama-server",
+      "unit": "program name",
+      "estimated": true
+    },
+    {
+      "name": "llamacpp_default_port",
+      "group": "llamacpp",
+      "value": 8080,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "llamacpp_host",
+      "group": "llamacpp",
+      "value": "127.0.0.1",
+      "unit": "address",
+      "estimated": true
+    },
+    {
+      "name": "llamacpp_context_tokens",
+      "group": "llamacpp",
+      "value": 4096,
+      "unit": "tokens",
+      "estimated": true
+    },
+    {
+      "name": "llamacpp_threads",
+      "group": "llamacpp",
+      "value": 8,
+      "unit": "threads",
+      "estimated": true
+    },
+    {
+      "name": "llamacpp_gpu_layers",
+      "group": "llamacpp",
+      "value": 0,
+      "unit": "layers",
+      "estimated": true
+    },
+    {
+      "name": "llamacpp_model_file",
+      "group": "llamacpp",
+      "value": "./models/model.gguf",
+      "unit": "path",
+      "estimated": true
+    },
+    {
+      "name": "model_download_step",
+      "group": "models",
+      "value": 0.025,
+      "unit": "progress per frame",
+      "estimated": true
+    },
+    {
+      "name": "model_tab_index",
+      "group": "models",
+      "value": 4,
+      "unit": "tab index",
+      "estimated": true
+    },
+    {
+      "name": "ollama_model_count",
+      "group": "models",
+      "value": 6,
+      "unit": "models in the catalogue",
+      "estimated": true
+    },
+    {
+      "name": "llamacpp_model_count",
+      "group": "models",
+      "value": 5,
+      "unit": "model files in the catalogue",
+      "estimated": true
+    },
+    {
+      "name": "service_count",
+      "group": "panel",
+      "value": 41,
+      "unit": "services",
+      "estimated": true,
+      "source": "the services the panel manages; Tools and Settings are menus of their own, not services"
+    },
+    {
+      "name": "ai_coding_services",
+      "group": "panel",
+      "value": "Claude Code, GitHub Copilot CLI, Antigravity CLI, OpenCode, Codex CLI",
+      "unit": "list",
+      "estimated": true
+    },
+    {
+      "name": "other_group_entries",
+      "group": "panel",
+      "value": "Git, AI Chat, Tools, Settings",
+      "unit": "list",
+      "estimated": true
+    },
+    {
+      "name": "ui_font_requested",
+      "group": "theme",
+      "value": "Open Sans",
+      "unit": "font name",
+      "estimated": true
+    },
+    {
+      "name": "ui_font_embedded",
+      "group": "theme",
+      "value": "IBM Plex Sans Regular",
+      "unit": "font name",
+      "estimated": true
+    },
+    {
+      "name": "ui_font_file_bytes",
+      "group": "theme",
+      "value": 200500,
+      "unit": "bytes",
+      "estimated": true
+    },
+    {
+      "name": "text_xs",
+      "group": "theme",
+      "value": 12.5,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "text_sm",
+      "group": "theme",
+      "value": 14.0,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "text_base",
+      "group": "theme",
+      "value": 16.0,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "text_lg",
+      "group": "theme",
+      "value": 18.0,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "text_xl",
+      "group": "theme",
+      "value": 21.0,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "text_2xl",
+      "group": "theme",
+      "value": 26.0,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "spacing_unit",
+      "group": "theme",
+      "value": 4,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "radius_sm",
+      "group": "theme",
+      "value": 8,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "radius_md",
+      "group": "theme",
+      "value": 12,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "row_height",
+      "group": "theme",
+      "value": 40,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "button_height",
+      "group": "theme",
+      "value": 32,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "top_bar_height",
+      "group": "theme",
+      "value": 66,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "sidebar_width",
+      "group": "theme",
+      "value": 276,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "icon_count",
+      "group": "theme",
+      "value": 15,
+      "unit": "icons",
+      "estimated": true
+    },
+    {
+      "name": "logo_gradient_start",
+      "group": "brand",
+      "value": "#7c6cff",
+      "unit": "colour",
+      "estimated": true
+    },
+    {
+      "name": "logo_gradient_end",
+      "group": "brand",
+      "value": "#442cc4",
+      "unit": "colour",
+      "estimated": true
+    },
+    {
+      "name": "logo_corner_ratio",
+      "group": "brand",
+      "value": 0.3,
+      "unit": "fraction of the side",
+      "estimated": true
+    },
+    {
+      "name": "logo_bitmap_sizes",
+      "group": "brand",
+      "value": "logo 512, app icon 256, favicon 32",
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "ico_sizes",
+      "group": "brand",
+      "value": "16, 32, 48, 64, 128, 256",
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "chat_endpoint_path",
+      "group": "ai_chat",
+      "value": "/v1/chat/completions",
+      "unit": "path",
+      "source": "bluechat crates/webui-providers/src/openai.rs, request route (shape only, no code copied)"
+    },
+    {
+      "name": "chat_stream",
+      "group": "ai_chat",
+      "value": false,
+      "unit": "boolean",
+      "estimated": true
+    },
+    {
+      "name": "chat_temperature",
+      "group": "ai_chat",
+      "value": 0.7,
+      "unit": "number",
+      "estimated": true
+    },
+    {
+      "name": "chat_connect_timeout",
+      "group": "ai_chat",
+      "value": 1500,
+      "unit": "ms",
+      "estimated": true
+    },
+    {
+      "name": "chat_read_timeout",
+      "group": "ai_chat",
+      "value": 90000,
+      "unit": "ms",
+      "estimated": true
+    },
+    {
+      "name": "preview_server_port",
+      "group": "preview",
+      "value": 7981,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "scroll_bar_width",
+      "group": "theme",
+      "value": 11,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "scroll_handle_min_length",
+      "group": "theme",
+      "value": 30,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "scroll_style",
+      "group": "theme",
+      "value": "solid (the bar reserves its own strip, never covers content)",
+      "unit": "mode",
+      "estimated": true
+    },
+    {
+      "name": "sidebar_row_label_size",
+      "group": "theme",
+      "value": 16,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "sidebar_icon_tile_size",
+      "group": "theme",
+      "value": 24,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "sidebar_group_header_height",
+      "group": "theme",
+      "value": 26,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "sidebar_group_header_label_size",
+      "group": "theme",
+      "value": 13.5,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "chat_room_background_dark",
+      "group": "ai_chat",
+      "value": "#0f1412",
+      "unit": "colour",
+      "estimated": true
+    },
+    {
+      "name": "chat_panel_dark",
+      "group": "ai_chat",
+      "value": "#161d1a",
+      "unit": "colour",
+      "estimated": true
+    },
+    {
+      "name": "chat_accent_dark",
+      "group": "ai_chat",
+      "value": "#22c55e",
+      "unit": "colour",
+      "estimated": true
+    },
+    {
+      "name": "chat_send_button_dark",
+      "group": "ai_chat",
+      "value": "#166534",
+      "unit": "colour",
+      "estimated": true
+    },
+    {
+      "name": "chat_avatar_size",
+      "group": "ai_chat",
+      "value": 30,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "chat_message_max_width",
+      "group": "ai_chat",
+      "value": 760,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "chat_message_font_size",
+      "group": "ai_chat",
+      "value": 15.5,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "chat_composer_radius",
+      "group": "ai_chat",
+      "value": 26,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "chat_send_button_size",
+      "group": "ai_chat",
+      "value": 38,
+      "unit": "px",
+      "estimated": true
+    },
+    {
+      "name": "settings_tab_count",
+      "group": "settings",
+      "value": 6,
+      "unit": "tabs",
+      "estimated": true
+    },
+    {
+      "name": "settings_language_count",
+      "group": "settings",
+      "value": 2,
+      "unit": "languages",
+      "estimated": true
+    },
+    {
+      "name": "settings_model_folders",
+      "group": "settings",
+      "value": 2,
+      "unit": "folders",
+      "estimated": true
+    },
+    {
+      "name": "settings_file_path",
+      "group": "settings",
+      "value": "%APPDATA%\\RustEnv\\settings.ini",
+      "unit": "path",
+      "estimated": true
+    },
+    {
+      "name": "settings_donate_accounts",
+      "group": "settings",
+      "value": 2,
+      "unit": "accounts",
+      "estimated": true
+    },
+    {
+      "name": "admin_providers",
+      "group": "rustadmin",
+      "value": 3,
+      "unit": "database tabs",
+      "estimated": true,
+      "source": "rustadmin.test tabs: MySQL, MariaDB, PostgreSQL; the first two only open while their service runs"
+    },
+    {
+      "name": "admin_mysql_port",
+      "group": "rustadmin",
+      "value": 3306,
+      "unit": "port",
+      "estimated": false,
+      "source": "dist/electron/fork-chunks/Mysql-KLXPXQFX.mjs, default port constant"
+    },
+    {
+      "name": "admin_mariadb_port",
+      "group": "rustadmin",
+      "value": 3307,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "admin_postgres_port",
+      "group": "rustadmin",
+      "value": 5432,
+      "unit": "port",
+      "estimated": true
+    },
+    {
+      "name": "admin_page_size",
+      "group": "rustadmin",
+      "value": 6,
+      "unit": "rows per page",
+      "estimated": true
+    },
+    {
+      "name": "home_summary_rows",
+      "group": "home",
+      "value": 8,
+      "unit": "rows",
+      "estimated": true,
+      "source": "this rebuild's own design: operating system, processor, cores, RAM installed, RAM in use, uptime, machine name, user"
+    },
+    {
+      "name": "home_startup_groups_default",
+      "group": "home",
+      "value": 3,
+      "unit": "groups",
+      "estimated": true,
+      "source": "this rebuild's own design: Web stack, Data & cache, Local AI"
+    },
+    {
+      "name": "home_group_storage",
+      "group": "home",
+      "value": "settings.ini",
+      "unit": "file",
+      "estimated": true,
+      "source": "this rebuild's own design: one group=<name>|<ids> line per group, written on save and read at start-up"
+    },
+    {
+      "name": "console_tabs",
+      "group": "console",
+      "value": 2,
+      "unit": "tabs",
+      "estimated": true,
+      "source": "this rebuild's own design: Services and Running; the old stat row moved to Home"
+    },
+    {
+      "name": "sidebar_standalone_menus",
+      "group": "sidebar",
+      "value": 2,
+      "unit": "rows",
+      "estimated": true,
+      "source": "this rebuild's own design: Tools and Settings sit below the service list, Settings last"
+    },
+    {
+      "name": "sidebar_other_rows",
+      "group": "sidebar",
+      "value": 2,
+      "unit": "rows",
+      "estimated": true,
+      "source": "this rebuild's own design: Git and AI Chat are what the Other group still holds"
+    },
+    {
+      "name": "tools_workbench_tools",
+      "group": "tools",
+      "value": 7,
+      "unit": "tools",
+      "estimated": true,
+      "source": "this rebuild's own design, informed by the subfolders of F:\\OpenProjectsContekan\\Hacking-Tools (anti-burl, b64d, buster, check-cnames, comb, filter-resolved, get-title, html-comments, htmlattribs, httprobe, kxss, waybackurls): the text side of those jobs, no network, no crate"
+    },
+    {
+      "name": "tools_badge_min_height",
+      "group": "tools",
+      "value": 15,
+      "unit": "px",
+      "estimated": true,
+      "source": "this rebuild's own design: one fixed-height tag chip for every badge on the Tools page"
+    },
+    {
+      "name": "tools_card_height",
+      "group": "tools",
+      "value": 140,
+      "unit": "px",
+      "estimated": true,
+      "source": "this rebuild's own design: fixed tile height so a row of Tools cards ends on one line"
+    },
+    {
+      "name": "tools_unit_tests",
+      "group": "tools",
+      "value": 8,
+      "unit": "tests",
+      "estimated": false,
+      "source": "cargo test: 8 passed, 0 failed (SHA-256 of \"\" and \"abc\", Base64 round trip, percent coding, JWT split, hostnames, URL cleaning, secret scan)"
+    },
+    {
+      "name": "service_bin_states",
+      "group": "storage",
+      "value": 4,
+      "unit": "states",
+      "estimated": true,
+      "source": "this rebuild's own design: bins.rs counts Ready / Launcher / Missing / Page apart and never calls a launcher an installed program"
+    },
+    {
+      "name": "service_bin_launcher",
+      "group": "storage",
+      "value": 1,
+      "unit": "file per service",
+      "estimated": true,
+      "source": "start-<id>.cmd written beside the program only when missing: @echo off, chcp 65001, \"%~dp0<stem>.exe\" %*"
+    },
+    {
+      "name": "service_bin_downloads",
+      "group": "storage",
+      "value": 0,
+      "unit": "programs",
+      "estimated": false,
+      "source": "nothing is fetched: installing a service needs a network client and an archive reader this rebuild does not have"
+    },
+    {
+      "name": "exe_icon_groups",
+      "group": "packaging",
+      "value": 1,
+      "unit": "icon groups",
+      "estimated": false,
+      "source": "native_pe_resources_list of target\\release\\rustenv.exe: 4 resources, 1 icon group (ev_f9d45ddb82d2f99a19a0b66479542a92664da339e94e6c098a688ae03a3199ad)"
+    },
+    {
+      "name": "exe_icon_sizes",
+      "group": "packaging",
+      "value": 3,
+      "unit": "pictures",
+      "estimated": false,
+      "source": "the same reading: 16x16, 32x32 and 48x48 at 32 bits per pixel, taken from assets/brand/favicon.ico"
+    },
+    {
+      "name": "exe_icon_source",
+      "group": "packaging",
+      "value": "assets/brand/favicon.ico",
+      "unit": "file",
+      "estimated": false,
+      "source": "build.rs writes a one-line .rc and runs the Windows SDK resource compiler (rc.exe 10.0.26100.0 x64) whose .res is added with cargo:rustc-link-arg-bins"
+    },
+    {
+      "name": "exe_icon_crates_added",
+      "group": "packaging",
+      "value": 0,
+      "unit": "crates",
+      "estimated": false,
+      "source": "no winres/embed-resource crate: the icon script and the SDK call are hand-written in build.rs"
+    },
+    {
+      "name": "installer_script",
+      "group": "packaging",
+      "value": "RustEnv.iss",
+      "unit": "file",
+      "estimated": false,
+      "source": "Inno Setup script beside build.rs: per-user install under {localappdata}\\Programs\\RustEnv, x64 only, English screens"
+    },
+    {
+      "name": "installer_bytes",
+      "group": "packaging",
+      "value": 4015925,
+      "unit": "bytes",
+      "estimated": false,
+      "source": "distribution\\RustEnv-Setup-0.1.0.exe as Inno Setup 7.1.0 ISCC.exe last wrote it, SHA-256 8b405f4de31fdafd3194094ee345cabcb1cc07b45454b57840e80cc9209ea9b1 (ev_12861e451c389ac76958daac5427e91d7679ae70b7b4103e10a8849e19a16206); the ask-#14 build was 4012485 bytes (ev_3a508519ef8ed1c966df64b987b40a987c4daba44952e4be65c2ede8054a69d9); the ask-#13 build was 4008821 bytes (ev_251d826cbd9c4cc86a6c0ddf082de040bb201d804fc9c5f8b562689c2c58d2cb); the ask-#10 build was 4004951 bytes (ev_3f02b6b45ac216b43e1b80455d9818754f735c820c37c69dee4e7016d4654219)"
+    },
+    {
+      "name": "installer_icon_sizes",
+      "group": "packaging",
+      "value": 6,
+      "unit": "pictures",
+      "estimated": false,
+      "source": "the setup program's MAINICON group: 16, 32, 48, 64, 128 and 256 pixels, from assets/brand/icon.ico"
+    },
+    {
+      "name": "installer_admin_required",
+      "group": "packaging",
+      "value": 0,
+      "unit": "administrator prompts",
+      "estimated": false,
+      "source": "PrivilegesRequired=lowest, because the panel writes settings.ini and its data folder beside itself and Program Files is not writable"
+    },
+    {
+      "name": "installer_runs_tested",
+      "group": "packaging",
+      "value": 0,
+      "unit": "runs",
+      "estimated": false,
+      "source": "honest limit: the setup program has never been run, so its screens and the installed copy are unconfirmed"
+    },
+    {
+      "name": "dialog_title_colors",
+      "group": "ui",
+      "value": 6,
+      "unit": "colours",
+      "estimated": false,
+      "source": "TITLE_INKS in src/main.rs: Bright, Accent, Amber, Sky, Violet, Rose, each with a dark-room and a light-room ink"
+    },
+    {
+      "name": "dialog_title_custom",
+      "group": "ui",
+      "value": 4,
+      "unit": "dialogs",
+      "estimated": false,
+      "source": "the Startup Group picker, the models folder picker, Add site and New job all use title_bar(false) and draw modal_header(), so one setting recolours every dialog title"
+    },
+    {
+      "name": "dialog_title_setting",
+      "group": "ui",
+      "value": "title_color",
+      "unit": "settings key",
+      "estimated": false,
+      "source": "settings.ini holds title_color=0..5, written by save_settings and read by load_settings; the chips live in Settings, Setting tab, Appearance card"
+    },
+    {
+      "name": "webstack_services",
+      "group": "home",
+      "value": 4,
+      "unit": "services",
+      "estimated": false,
+      "source": "default_startup_groups() seeds the Web stack group with nginx, php, mysql and rust, all ids present in model.rs"
+    },
+    {
+      "name": "webstack_php_version",
+      "group": "home",
+      "value": "8.4.0",
+      "unit": "version",
+      "estimated": false,
+      "source": "php's version list in model.rs now starts with 8.4.0, and the first entry is the newest and the default the panel shows and starts"
+    },
+    {
+      "name": "installer_bin_folders",
+      "group": "packaging",
+      "value": 4,
+      "unit": "folders",
+      "estimated": false,
+      "source": "RustEnv.iss [Dirs] creates {app}\\data\\nginx\\bin, \\php\\bin, \\mysql\\bin and \\rust\\bin; [Files] copies what each holds with skipifsourcedoesntexist"
+    },
+    {
+      "name": "installer_launchers_shipped",
+      "group": "packaging",
+      "value": 4,
+      "unit": "files",
+      "estimated": false,
+      "source": "the compile log lists start-nginx.cmd, start-php.cmd, start-mysql.cmd and start-rust.cmd being compressed out of data\\<id>\\bin, plus distribution\\README.txt"
+    },
+    {
+      "name": "installer_service_programs_shipped",
+      "group": "packaging",
+      "value": 0,
+      "unit": "programs",
+      "estimated": false,
+      "source": "honest limit: no nginx.exe, php.exe, mysqld.exe or cargo.exe was available to bundle; the only PHP on this machine is 8.2.28 inside an unrelated application folder, so the installer ships the folders and launchers, never a stand-in"
+    },
+    {
+      "name": "services_total",
+      "group": "catalogue",
+      "value": 47,
+      "unit": "services",
+      "estimated": false,
+      "source": "counting svc( records in model.rs after ask #12 added five; Tools and Settings are not services"
+    },
+    {
+      "name": "ai_group_services",
+      "group": "catalogue",
+      "value": 5,
+      "unit": "services",
+      "estimated": false,
+      "source": "Group::Ai holds ollama, llamacpp, n8n, hermes and openclaw in model.rs"
+    },
+    {
+      "name": "lang_group_services",
+      "group": "catalogue",
+      "value": 12,
+      "unit": "services",
+      "estimated": false,
+      "source": "Group::Lang holds php, node, python, golang, java, rust, ruby, deno, bun, dotnet, flutter and gradle in model.rs"
+    },
+    {
+      "name": "n8n_port",
+      "group": "ports",
+      "value": 5678,
+      "unit": "port",
+      "estimated": true,
+      "source": "n8n's editor and webhook port as the panel lists it; not read from the original's asar, so treated as an estimate"
+    },
+    {
+      "name": "openclaw_port",
+      "group": "ports",
+      "value": 18789,
+      "unit": "port",
+      "estimated": true,
+      "source": "the OpenClaw gateway address the panel probes; the name comes from the original's fork-chunks list, the port is this rebuild's estimate"
+    },
+    {
+      "name": "hermes_port",
+      "group": "ports",
+      "value": 0,
+      "unit": "port",
+      "estimated": true,
+      "source": "listed with no fixed port on purpose, so the card reads \"no port\" and nothing is probed for it; which build of Hermes the person uses was never established"
+    },
+    {
+      "name": "flutter_port",
+      "group": "ports",
+      "value": 8181,
+      "unit": "port",
+      "estimated": true,
+      "source": "the debug service and DevTools port the panel probes for Flutter; a guess, since flutter run picks it at launch"
+    },
+    {
+      "name": "gradle_port",
+      "group": "ports",
+      "value": 0,
+      "unit": "port",
+      "estimated": false,
+      "source": "a build tool opens no port, so by design the card reads \"no port\", like Git and Podman"
+    },
+    {
+      "name": "sidebar_bulk_buttons",
+      "group": "sidebar",
+      "value": 0,
+      "unit": "full width buttons",
+      "estimated": false,
+      "source": "the Start all services and Stop all buttons were removed from under the service list so the Tools and Settings rows below have their own room; the same two actions stay on the small start/stop buttons on the SERVICES header"
+    },
+    {
+      "name": "sidebar_list_reserve",
+      "group": "sidebar",
+      "value": 124,
+      "unit": "pixels",
+      "estimated": false,
+      "source": "the ScrollArea max height subtracts this instead of the old 190, which is the height of the Tools and Settings block plus a margin"
+    },
+    {
+      "name": "window_content_height",
+      "group": "layout",
+      "value": 820,
+      "unit": "pixels",
+      "estimated": false,
+      "source": "screenshot runs now print \"layout: content 1280x820 inside 1280x820\"; before this change the drawn content was 822 tall in an 820 window, i.e. 2 pixels of overflow"
+    },
+    {
+      "name": "services_with_web_ui",
+      "group": "services",
+      "value": 3,
+      "unit": "services",
+      "estimated": false,
+      "source": "Service::gui_url (model.rs) answers for n8n, openclaw and llamacpp only - each serves its own management page on the very port the panel lists for it; every other service's detail page shows no Open web UI button"
+    },
+    {
+      "name": "n8n_editor_url",
+      "group": "services",
+      "value": "http://127.0.0.1:5678/",
+      "unit": "url",
+      "estimated": false,
+      "source": "gui_url() for the n8n service: its port is 5678 and the editor is served at the root; a unit test asserts this exact string, and it is present as text in the release program (ev_d36775ab57de8e1e8066fc1acf1cf261c6fd3345d116c3f55ffc1f1806de0eff)"
+    },
+    {
+      "name": "web_ui_opens_by_itself",
+      "group": "services",
+      "value": 0,
+      "unit": "times",
+      "estimated": false,
+      "source": "starting a service never opens a browser: it writes a log line that the web UI is ready, and opening it stays the person's click on the Open web UI button"
+    },
+    {
+      "name": "web_ui_gated_on_install",
+      "group": "services",
+      "value": 1,
+      "unit": "boolean",
+      "estimated": false,
+      "source": "Act::OpenGui checks three gates in a fixed order before any browser is handed an address: the service's program must sit in data/<id>/bin (bins::state == Ready), the service must be Running, and port_listening(port) must succeed. A missing program or a silent port opens the install dialog (App::gui_dialog) instead of a URL. One shared path, so it covers every service with a gui_url (all 3: n8n, openclaw, llamacpp) and any later one"
+    },
+    {
+      "name": "web_ui_port_probe_ms",
+      "group": "services",
+      "value": 400,
+      "unit": "milliseconds",
+      "estimated": false,
+      "source": "port_listening() opens a TCP connection to 127.0.0.1:<port> with that connect_timeout; a refused connection returns at once, so the timeout only matters on a wedged machine. A unit test binds a free port, asserts the probe answers, closes it and asserts it does not, and asserts port 0 is never a page"
+    },
+    {
+      "name": "web_ui_install_steps",
+      "group": "services",
+      "value": 3,
+      "unit": "steps",
+      "estimated": false,
+      "source": "the install dialog states exactly three steps (put the program in the named folder, start it, the button opens it once the port answers) and offers Open folder / Check again / Close. It names the folder and the file name it looks for, and it downloads nothing"
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+; RustEnv — installer script for Inno Setup.
+;
+; Build it from this folder with the Inno Setup command-line compiler:
+;   "C:\Program Files\Inno Setup 7\ISCC.exe" RustEnv.iss
+; or open this file in the Inno Setup program and press Compile.
+;
+; The one input is the release program, target\release\rustenv.exe, so build
+; that first:
+;   cargo build --release
+;
+; The finished installer is written to the distribution folder beside this
+; file, named RustEnv-Setup-<version>.exe.
+
+#define MyAppName "RustEnv"
+#define MyAppVersion "0.1.0"
+#define MyAppPublisher "Nur Sahid, S.P, M.Kom."
+#define MyAppExeName "rustenv.exe"
+
+[Setup]
+; A fixed identity for this program, so a later version upgrades the same
+; entry in Windows instead of installing a second copy.
+AppId={{B7F1C2A4-6D3E-4A9B-9C21-5E8D7F0A3B64}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+VersionInfoVersion={#MyAppVersion}
+; The panel keeps its settings, its data folder and its logs next to the
+; program, and Windows does not let a normal program write inside
+; "Program Files". A per-user install under the local app data folder solves
+; that in one step, and needs no administrator password.
+DefaultDirName={localappdata}\Programs\{#MyAppName}
+DefaultGroupName={#MyAppName}
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+OutputDir=distribution
+OutputBaseFilename=RustEnv-Setup-{#MyAppVersion}
+SetupIconFile=assets\brand\icon.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+DisableWelcomePage=no
+
+[Languages]
+; This Inno Setup ships no Indonesian translation, so the installer's own
+; screens are in English even though the panel itself speaks both languages.
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[Dirs]
+; The four folders behind the "Web stack" startup group. They exist as soon as
+; the installer finishes, so a real nginx, PHP, MySQL or Rust build can be
+; dropped straight in and the panel finds it there.
+Name: "{app}\data\nginx\bin"
+Name: "{app}\data\php\bin"
+Name: "{app}\data\mysql\bin"
+Name: "{app}\data\rust\bin"
+
+[Files]
+Source: "target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+
+; Whatever is already in a bin folder travels with the installer: today that is
+; the one-line launcher the panel writes there (start-nginx.cmd and friends).
+; No service program is bundled — none was ever downloaded on the build machine
+; — so the folders arrive ready but empty apart from those launchers.
+Source: "data\nginx\bin\*"; DestDir: "{app}\data\nginx\bin"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "data\php\bin\*"; DestDir: "{app}\data\php\bin"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "data\mysql\bin\*"; DestDir: "{app}\data\mysql\bin"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "data\rust\bin\*"; DestDir: "{app}\data\rust\bin"; Flags: ignoreversion skipifsourcedoesntexist
+
+; The plain-text note that sits beside the installer, kept with the installed
+; copy too so the bin folders explain themselves.
+Source: "distribution\README.txt"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent
