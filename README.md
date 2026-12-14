@@ -9,6 +9,8 @@
 
 Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis data, runtime bahasa pemrograman, hingga model AI lokal — dalam satu jendela. Dibangun ulang secara *clean-room* menggunakan **Rust** dan **egui / eframe** dengan dependensi minimal, terinspirasi dari FlyEnv.
 
+Masih tahap Beta belum diujicoba secara penuh sebagai web server
+
 **Pembuat Pertama:** Nur Sahid
 
 ---
