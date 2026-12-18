@@ -79,6 +79,35 @@ impl App {
                             self.light = !self.light;
                             self.set_theme(ctx);
                         }
+                        if self.updater.downloading {
+                            ui.add_space(6.0);
+                            ui.spinner().on_hover_text(if ind {
+                                "Mengunduh pembaruan di latar belakang…"
+                            } else {
+                                "Downloading update in background…"
+                            });
+                        } else if let Some(path) = self.updater.downloaded_path.clone() {
+                            ui.add_space(6.0);
+                            let ver = self
+                                .updater
+                                .available
+                                .as_ref()
+                                .map(|i| i.version.as_str())
+                                .unwrap_or("new");
+                            if crate::ui::widgets::primary_button(
+                                ui,
+                                &pal,
+                                &format!("Install v{}", ver),
+                                98.0,
+                            )
+                            .clicked()
+                            {
+                                match crate::infra::updater::launch_installer(&path) {
+                                    Ok(()) => self.toast(&format!("Launching installer v{}", ver)),
+                                    Err(e) => self.toast(&e),
+                                }
+                            }
+                        }
                         ui.add_space(8.0);
                         let mut f = self.filter.clone();
                         let resp = ui.add(

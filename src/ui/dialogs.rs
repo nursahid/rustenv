@@ -1052,4 +1052,112 @@ impl App {
             self.picker_open = false;
         }
     }
+
+    pub fn update_dialog(&mut self, ctx: &egui::Context) {
+        if !self.updater.prompt_open {
+            return;
+        }
+        let Some(info) = self.updater.available.clone() else {
+            self.updater.prompt_open = false;
+            return;
+        };
+        let pal = self.pal;
+        let ind = self.setup_lang == 1;
+        let mut open = self.updater.prompt_open;
+        let mut approve = false;
+        let mut dismiss = false;
+
+        egui::Window::new(if ind {
+            "Pembaruan tersedia"
+        } else {
+            "Update available"
+        })
+        .id(egui::Id::new("update_modal_fixed"))
+        .open(&mut open)
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .min_width(420.0)
+        .max_width(420.0)
+        .show(ctx, |ui| {
+            ui.set_width(420.0);
+            let ink = title_ink(&pal, self.light, self.title_color);
+            if modal_header(
+                ui,
+                &pal,
+                ink,
+                if ind {
+                    "Pembaruan RustEnv tersedia"
+                } else {
+                    "RustEnv update available"
+                },
+            ) {
+                dismiss = true;
+            }
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                pill(
+                    ui,
+                    &format!("v{}", crate::infra::updater::CURRENT_VERSION),
+                    pal.muted,
+                );
+                ui.label(RichText::new("→").color(pal.muted));
+                pill(ui, &format!("v{}", info.version), pal.ok);
+            });
+            ui.add_space(8.0);
+            ui.label(
+                RichText::new(if ind {
+                    "Versi baru ditemukan di GitHub (nursahid/rustenv). Jika disetujui, paket pembaruan akan diunduh diam-diam di latar belakang."
+                } else {
+                    "A new release is available on GitHub (nursahid/rustenv). If approved, it will download quietly in the background."
+                })
+                .size(13.0)
+                .color(pal.text),
+            );
+            if !info.notes.trim().is_empty() {
+                ui.add_space(8.0);
+                egui::Frame::none()
+                    .fill(pal.card)
+                    .rounding(Rounding::same(8.0))
+                    .stroke(Stroke::new(1.0_f32, pal.border))
+                    .inner_margin(egui::Margin::symmetric(10.0, 8.0))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new(info.notes.trim())
+                                .size(12.2)
+                                .color(pal.muted),
+                        );
+                    });
+            }
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                if primary_button(
+                    ui,
+                    &pal,
+                    if ind {
+                        "Unduh pembaruan"
+                    } else {
+                        "Download update"
+                    },
+                    142.0,
+                )
+                .clicked()
+                {
+                    approve = true;
+                }
+                if ghost_button(ui, &pal, if ind { "Nanti" } else { "Later" }).clicked() {
+                    dismiss = true;
+                }
+            });
+        });
+
+        if approve {
+            let proxy = self.proxy_url();
+            self.updater.start_download(&info, proxy);
+        } else if dismiss || !open {
+            self.updater.prompt_open = false;
+        }
+    }
 }

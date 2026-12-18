@@ -326,6 +326,7 @@ pub struct App {
     pub cron_runner: CronRunner,
     pub installer: InstallManager,
     pub sqlweb: crate::infra::sqlweb::SqlWebManager,
+    pub updater: crate::infra::updater::UpdateManager,
     pub tray: Option<crate::infra::tray::TrayController>,
     pub tray_exit_requested: bool,
     pub hidden_to_tray: bool,
@@ -484,6 +485,7 @@ impl App {
             cron_runner: CronRunner::new(),
             installer: InstallManager::new(),
             sqlweb: crate::infra::sqlweb::SqlWebManager::new(),
+            updater: crate::infra::updater::UpdateManager::new(),
             tray,
             tray_exit_requested: false,
             hidden_to_tray: false,
@@ -642,6 +644,10 @@ impl App {
             }
         }
 
+        if app.shot.is_none() {
+            let proxy = app.proxy_url();
+            app.updater.check_now(proxy, false);
+        }
         app
     }
 
@@ -971,6 +977,7 @@ impl eframe::App for App {
         self.cron_dialog(ctx);
         self.group_dialog(ctx);
         self.picker_dialog(ctx);
+        self.update_dialog(ctx);
         self.toast_overlay(ctx);
 
         // PF-01: Repaint at full rate only when animating or awaiting async results;
@@ -979,6 +986,8 @@ impl eframe::App for App {
             || self.chat_busy
             || !self.installing.is_empty()
             || self.sqlweb.building
+            || self.updater.checking
+            || self.updater.downloading
             || self.scaffold_rx.is_some()
             || self.browse_rx.is_some()
             || self.port_scan_rx.is_some()

@@ -771,6 +771,37 @@ impl App {
                         save = true;
                     }
                 });
+                setup_card(ui, &pal, if ind { "Pembaruan" } else { "Updates" }, |ui| {
+                    ui.horizontal(|ui| {
+                        pill(
+                            ui,
+                            &format!("v{}", crate::infra::updater::CURRENT_VERSION),
+                            pal.accent,
+                        );
+                        ui.label(
+                            RichText::new("github.com/nursahid/rustenv")
+                                .size(13.0)
+                                .color(pal.muted),
+                        );
+                        ui.add_space(8.0);
+                        if self.updater.checking || self.updater.downloading {
+                            ui.spinner();
+                        } else if ghost_button(
+                            ui,
+                            &pal,
+                            if ind {
+                                "Periksa pembaruan"
+                            } else {
+                                "Check for updates"
+                            },
+                        )
+                        .clicked()
+                        {
+                            let proxy = self.proxy_url();
+                            self.updater.check_now(proxy, true);
+                        }
+                    });
+                });
             });
         if bins_changed {
             self.apply_bins_dir();

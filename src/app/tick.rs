@@ -377,5 +377,71 @@ impl App {
                 }
             }
         }
+
+        // 10. Poll GitHub release update detector & background downloader.
+        for ev in self.updater.poll() {
+            match ev {
+                crate::infra::updater::UpdateEvent::Available(info) => {
+                    self.updater.checking = false;
+                    self.add_app_log(
+                        LogLevel::Info,
+                        &format!(
+                            "Update available on GitHub: v{} (current v{})",
+                            info.version,
+                            crate::infra::updater::CURRENT_VERSION
+                        ),
+                    );
+                    self.updater.available = Some(info);
+                    self.updater.prompt_open = true;
+                }
+                crate::infra::updater::UpdateEvent::UpToDate => {
+                    self.updater.checking = false;
+                    if self.updater.manual_check {
+                        self.toast(&format!(
+                            "RustEnv v{} is already up to date",
+                            crate::infra::updater::CURRENT_VERSION
+                        ));
+                    }
+                    self.updater.manual_check = false;
+                }
+                crate::infra::updater::UpdateEvent::CheckFailed(err) => {
+                    self.updater.checking = false;
+                    if self.updater.manual_check {
+                        self.toast(&format!("Update check: {}", err));
+                    }
+                    self.updater.manual_check = false;
+                }
+                crate::infra::updater::UpdateEvent::DownloadFinished(res) => {
+                    self.updater.downloading = false;
+                    match res {
+                        Ok(path) => {
+                            let ver = self
+                                .updater
+                                .available
+                                .as_ref()
+                                .map(|i| i.version.clone())
+                                .unwrap_or_else(|| "new".to_string());
+                            self.updater.downloaded_path = Some(path.clone());
+                            self.add_app_log(
+                                LogLevel::Info,
+                                &format!(
+                                    "Update v{} downloaded to {}",
+                                    ver,
+                                    path.display()
+                                ),
+                            );
+                            self.toast(&format!(
+                                "Update v{} ready — click Install in the top bar",
+                                ver
+                            ));
+                        }
+                        Err(err) => {
+                            self.add_app_log(LogLevel::Error, &err);
+                            self.toast(&err);
+                        }
+                    }
+                }
+            }
+        }
     }
 }
