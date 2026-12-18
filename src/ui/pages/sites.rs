@@ -94,8 +94,14 @@ impl App {
             });
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if primary_button(ui, &pal, "Add site", 90.0).clicked() {
+                    self.site_edit = None;
+                    self.site_draft.domain.clear();
                     self.site_draft.root =
                         format!("{}/", self.setup_root.trim_end_matches(['/', '\\']));
+                    self.site_draft.port = "80".to_string();
+                    self.site_draft.server = 0;
+                    self.site_draft.ssl = false;
+                    self.site_draft.framework = 0;
                     self.site_modal = true;
                 }
                 if ghost_button(ui, &pal, "Sync hosts")
@@ -187,6 +193,22 @@ impl App {
                                 }
                                 if ghost_button(ui, &pal, "Open").clicked() {
                                     acts.push(Act::OpenSite(i));
+                                }
+                                if ghost_button(ui, &pal, "Edit").clicked() {
+                                    self.site_edit = Some(i);
+                                    self.site_draft.domain = s.domain.clone();
+                                    self.site_draft.root = s.root.clone();
+                                    self.site_draft.port = s.port.to_string();
+                                    self.site_draft.server = if s.server.eq_ignore_ascii_case("apache") {
+                                        1
+                                    } else if s.server.eq_ignore_ascii_case("caddy") {
+                                        2
+                                    } else {
+                                        0
+                                    };
+                                    self.site_draft.ssl = s.ssl;
+                                    self.site_draft.framework = 0;
+                                    self.site_modal = true;
                                 }
                                 if ghost_button(ui, &pal, "Config").clicked() {
                                     acts.push(Act::OpenSiteConfig(i));

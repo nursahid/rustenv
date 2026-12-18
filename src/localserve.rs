@@ -17,6 +17,9 @@ pub const EMBED_FAVICON_ICO: &[u8] = include_bytes!("../assets/brand/favicon.ico
 pub const EMBED_FAVICON_PNG: &[u8] = include_bytes!("../assets/brand/favicon.png");
 pub const EMBED_LOGO_PNG: &[u8] = include_bytes!("../assets/brand/logo.png");
 pub const EMBED_ICON_PNG: &[u8] = include_bytes!("../assets/brand/icon.png");
+pub const EMBED_TAILWIND_CSS: &str = include_str!("../assets/vendor/tailwind-local.css");
+pub const EMBED_TOASTR_CSS: &str = include_str!("../assets/vendor/toastr-local.css");
+pub const EMBED_TOASTR_JS: &str = include_str!("../assets/vendor/toastr-local.js");
 
 /// Start serving in the background. Returns the address it listens on.
 pub fn start(port: u16) -> Result<String, String> {
@@ -56,6 +59,21 @@ fn route(raw_path: &str) -> (&'static str, &'static str, Vec<u8>) {
         "/favicon.ico" => ("200 OK", "image/x-icon", EMBED_FAVICON_ICO.to_vec()),
         "/favicon.png" => ("200 OK", "image/png", EMBED_FAVICON_PNG.to_vec()),
         "/logo.png" => ("200 OK", "image/png", EMBED_LOGO_PNG.to_vec()),
+        "/vendor/tailwind.css" => (
+            "200 OK",
+            "text/css; charset=utf-8",
+            EMBED_TAILWIND_CSS.as_bytes().to_vec(),
+        ),
+        "/vendor/toastr.css" => (
+            "200 OK",
+            "text/css; charset=utf-8",
+            EMBED_TOASTR_CSS.as_bytes().to_vec(),
+        ),
+        "/vendor/toastr.js" => (
+            "200 OK",
+            "application/javascript; charset=utf-8",
+            EMBED_TOASTR_JS.as_bytes().to_vec(),
+        ),
         "/status" => (
             "200 OK",
             "application/json",

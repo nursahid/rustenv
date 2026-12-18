@@ -1,6 +1,6 @@
 // Modal dialogs: Startup Group, Web-GUI Install Step, Add Site, New Cron Job, Models Folder Picker.
 
-use crate::app::actions::write_vhost;
+use crate::app::actions::{ensure_site_ssl_cert, find_available_port, write_vhost};
 use crate::app::{default_models_dir, Act, App, LogLevel, StartupGroup};
 use crate::bins;
 use crate::infra::{installer, os_open};
@@ -30,8 +30,10 @@ impl App {
         .title_bar(false)
         .collapsible(false)
         .resizable(false)
-        .default_width(430.0)
+        .min_width(430.0)
+        .max_width(430.0)
         .show(ctx, |ui| {
+            ui.set_width(430.0);
             let ink = title_ink(&pal, self.light, self.title_color);
             if modal_header(
                 ui,
@@ -49,6 +51,7 @@ impl App {
             ui.add(
                 egui::TextEdit::singleline(&mut self.group_draft_name)
                     .hint_text("Web stack")
+                    .margin(egui::Margin::symmetric(10.0, 6.0))
                     .desired_width(f32::INFINITY),
             );
             ui.add_space(8.0);
@@ -210,8 +213,10 @@ impl App {
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .default_width(440.0)
+            .min_width(440.0)
+            .max_width(440.0)
             .show(ctx, |ui| {
+                ui.set_width(440.0);
                 let ink = title_ink(&pal, self.light, self.title_color);
                 if modal_header(ui, &pal, ink, &title) {
                     close = true;
@@ -403,62 +408,171 @@ impl App {
             return;
         }
         let pal = self.pal;
+        let rust_running = self.svc_running("rust");
+        let rust_idx = self.svc_index("rust");
         let mut open = self.site_modal;
         let mut create = false;
         let mut close = false;
-        egui::Window::new("Add site")
+        let mut want_browse = false;
+        let mut want_start_rust = false;
+
+        let frameworks = [
+            "None (Empty / Static)",
+            "Laravel PHP",
+            "Laravel Rust",
+            "CodeIgniter 4",
+        ];
+
+        let is_edit = self.site_edit.is_some();
+        let modal_title = if is_edit { "Edit site" } else { "Add site" };
+
+        egui::Window::new(modal_title)
+            .id(egui::Id::new("site_modal_fixed"))
             .open(&mut open)
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .default_width(390.0)
+            .min_width(480.0)
+            .max_width(480.0)
             .show(ctx, |ui| {
+                ui.set_width(480.0);
                 let ink = title_ink(&pal, self.light, self.title_color);
-                if modal_header(ui, &pal, ink, "Add site") {
+                if modal_header(ui, &pal, ink, modal_title) {
                     close = true;
                 }
+                ui.add_space(4.0);
+
                 field_label(ui, &pal, "Site domain");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.site_draft.domain)
-                        .hint_text("mydomain.test")
+                        .hint_text("myapp.test")
+                        .margin(egui::Margin::symmetric(10.0, 6.0))
                         .desired_width(f32::INFINITY),
                 );
-                ui.add_space(7.0);
-                field_label(ui, &pal, "Root directory");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.site_draft.root)
-                        .desired_width(f32::INFINITY),
-                );
-                ui.add_space(7.0);
+                ui.add_space(10.0);
+
+                field_label(ui, &pal, "Install location (Root directory)");
                 ui.horizontal(|ui| {
-                    ui.vertical(|ui| {
-                        field_label(ui, &pal, "Port");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.site_draft.port)
-                                .desired_width(70.0),
-                        );
-                    });
-                    ui.add_space(12.0);
-                    ui.vertical(|ui| {
+                    let browse_w = 88.0;
+                    let input_w = (ui.available_width() - browse_w - 10.0).max(200.0);
+                    ui.add(
+                        egui::TextEdit::singleline(&mut self.site_draft.root)
+                            .hint_text("./www/myapp")
+                            .margin(egui::Margin::symmetric(10.0, 6.0))
+                            .desired_width(input_w),
+                    );
+                    if ghost_button(ui, &pal, "Browse…").clicked() {
+                        want_browse = true;
+                    }
+                });
+                ui.add_space(10.0);
+
+                field_label(ui, &pal, "Framework (optional)");
+                ui.horizontal(|ui| {
+                    let fw_idx = self.site_draft.framework.min(frameworks.len() - 1);
+                    egui::ComboBox::from_id_salt("site_framework")
+                        .width(230.0)
+                        .selected_text(frameworks[fw_idx])
+                        .show_ui(ui, |ui| {
+                            for (i, label) in frameworks.iter().enumerate() {
+                                ui.selectable_value(&mut self.site_draft.framework, i, *label);
+                            }
+                        });
+                    if self.site_draft.framework == 2 {
+                        ui.add_space(8.0);
+                        if rust_running {
+                            pill(ui, "Rust running ✓", pal.ok);
+                        } else {
+                            pill(ui, "Rust stopped", pal.danger);
+                            if rust_idx.is_some()
+                                && ghost_button(ui, &pal, "Start Rust").clicked()
+                            {
+                                want_start_rust = true;
+                            }
+                        }
+                    }
+                });
+                if self.site_draft.framework == 2 && !rust_running {
+                    ui.add_space(4.0);
+                    ui.label(
+                        RichText::new(
+                            "Rust service must be running before installing Laravel Rust.",
+                        )
+                        .size(12.2)
+                        .color(pal.warn),
+                    );
+                }
+                ui.add_space(10.0);
+
+                let active_servers: Vec<String> = self
+                    .services
+                    .iter()
+                    .filter(|s| s.group == Group::Web && s.state == SvcState::Running)
+                    .map(|s| s.name.clone())
+                    .collect();
+                if !active_servers.is_empty() && self.site_draft.server >= active_servers.len() {
+                    self.site_draft.server = 0;
+                }
+
+                egui::Grid::new("site_dialog_opts")
+                    .num_columns(3)
+                    .spacing([16.0, 6.0])
+                    .show(ui, |ui| {
                         field_label(ui, &pal, "Web server");
-                        let servers = ["Nginx", "Apache", "Caddy"];
+                        field_label(ui, &pal, "Port");
+                        field_label(ui, &pal, "SSL");
+                        ui.end_row();
+
+                        let selected_srv = active_servers
+                            .get(self.site_draft.server)
+                            .map(|s| s.as_str())
+                            .unwrap_or("No active web server");
                         egui::ComboBox::from_id_salt("srv")
-                            .selected_text(servers[self.site_draft.server])
+                            .width(145.0)
+                            .selected_text(selected_srv)
                             .show_ui(ui, |ui| {
-                                for (i, s) in servers.iter().enumerate() {
-                                    ui.selectable_value(&mut self.site_draft.server, i, *s);
+                                if active_servers.is_empty() {
+                                    ui.label(
+                                        RichText::new("Start Nginx / Apache / Caddy first")
+                                            .size(12.0)
+                                            .color(pal.warn),
+                                    );
+                                } else {
+                                    for (i, s) in active_servers.iter().enumerate() {
+                                        ui.selectable_value(&mut self.site_draft.server, i, s);
+                                    }
                                 }
                             });
+
+                        ui.add(
+                            egui::TextEdit::singleline(&mut self.site_draft.port)
+                                .margin(egui::Margin::symmetric(10.0, 6.0))
+                                .desired_width(80.0),
+                        );
+
+                        if ui
+                            .checkbox(&mut self.site_draft.ssl, "Enable HTTPS (auto SSL)")
+                            .changed()
+                        {
+                            if self.site_draft.ssl {
+                                let p = find_available_port(443);
+                                self.site_draft.port = p.to_string();
+                            } else if matches!(
+                                self.site_draft.port.trim(),
+                                "443" | "8443" | "8444" | "8445" | "9443" | "4443"
+                            ) {
+                                self.site_draft.port = "80".to_string();
+                            }
+                        }
+                        ui.end_row();
                     });
-                    ui.add_space(12.0);
-                    ui.vertical(|ui| {
-                        field_label(ui, &pal, "SSL");
-                        ui.checkbox(&mut self.site_draft.ssl, "https");
-                    });
-                });
+
                 ui.add_space(12.0);
+                ui.separator();
+                ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if primary_button(ui, &pal, "Create site", 100.0).clicked() {
+                    let submit_lbl = if is_edit { "Save changes" } else { "Create site" };
+                    if primary_button(ui, &pal, submit_lbl, 118.0).clicked() {
                         create = true;
                     }
                     if ghost_button(ui, &pal, "Cancel").clicked() {
@@ -467,8 +581,31 @@ impl App {
                 });
             });
 
+        if want_start_rust {
+            if let Some(idx) = rust_idx {
+                self.apply(Act::Start(idx));
+            }
+        }
+        if want_browse {
+            let cur = self.site_draft.root.trim();
+            let start_dir = if cur.is_empty() || cur == "./www/" || cur == "./www" {
+                crate::model::app_base_dir()
+                    .join("www")
+                    .display()
+                    .to_string()
+            } else {
+                cur.to_string()
+            };
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.browse_rx = Some(rx);
+            std::thread::spawn(move || {
+                let picked = os_open::browse_folder_native(&start_dir);
+                let _ = tx.send(picked);
+            });
+        }
+
         if create {
-            // LB-11: strict validation for domain, port, duplicates, and SSL/port 80.
+            // LB-11: strict validation for domain, port, duplicates, SSL, and Laravel Rust prerequisite.
             let domain = self.site_draft.domain.trim().to_ascii_lowercase();
             if domain.is_empty() || domain.contains(char::is_whitespace) || !domain.contains('.') {
                 self.toast("Enter a valid domain without spaces (e.g. app.test)");
@@ -477,12 +614,17 @@ impl App {
             if self
                 .sites
                 .iter()
-                .any(|s| s.domain.eq_ignore_ascii_case(&domain))
+                .enumerate()
+                .any(|(idx, s)| Some(idx) != self.site_edit && s.domain.eq_ignore_ascii_case(&domain))
             {
                 self.toast("A site with that domain already exists");
                 return;
             }
-            let Ok(port) = self.site_draft.port.trim().parse::<u16>() else {
+            if self.site_draft.framework == 2 && !rust_running {
+                self.toast("Start the Rust service first before installing Laravel Rust");
+                return;
+            }
+            let Ok(mut port) = self.site_draft.port.trim().parse::<u16>() else {
                 self.toast("Port must be a number between 1 and 65535");
                 return;
             };
@@ -490,34 +632,77 @@ impl App {
                 self.toast("Port must be between 1 and 65535");
                 return;
             }
-            if self.site_draft.ssl && port == 80 {
-                self.toast("HTTPS should not use port 80 (try 443)");
-                return;
+            if self.site_draft.ssl {
+                if port == 80 || port == 443 {
+                    port = find_available_port(443);
+                }
+                let _ = ensure_site_ssl_cert(&domain);
             }
 
-            let server = ["Nginx", "Apache", "Caddy"][self.site_draft.server].to_string();
-            let root = if self.site_draft.root.trim().is_empty() {
-                format!("{}/{}", self.setup_root.trim_end_matches(['/', '\\']), domain)
+            let active_servers: Vec<String> = self
+                .services
+                .iter()
+                .filter(|s| s.group == Group::Web && s.state == SvcState::Running)
+                .map(|s| s.name.clone())
+                .collect();
+            if active_servers.is_empty() {
+                self.toast("Start a web server (e.g. Nginx) first before creating a site");
+                return;
+            }
+            let server = active_servers
+                .get(self.site_draft.server)
+                .cloned()
+                .unwrap_or_else(|| active_servers[0].clone());
+            let base_root = if self.site_draft.root.trim().is_empty()
+                || self.site_draft.root.trim().ends_with(['/', '\\'])
+            {
+                let prefix = if self.site_draft.root.trim().is_empty() {
+                    self.setup_root.trim_end_matches(['/', '\\']).to_string()
+                } else {
+                    self.site_draft
+                        .root
+                        .trim()
+                        .trim_end_matches(['/', '\\'])
+                        .to_string()
+                };
+                let folder_slug = domain.split('.').next().unwrap_or(&domain);
+                format!("{}/{}", prefix, folder_slug)
             } else {
                 self.site_draft.root.trim().to_string()
             };
+
+            let framework = self.site_draft.framework;
+            let docroot = if framework == 1 || framework == 3 {
+                format!("{}/public", base_root.trim_end_matches(['/', '\\']))
+            } else {
+                base_root.clone()
+            };
+            let remark = match framework {
+                1 => "Laravel PHP".to_string(),
+                2 => "Laravel Rust".to_string(),
+                3 => "CodeIgniter 4".to_string(),
+                _ => String::new(),
+            };
+
             let site = Site {
                 domain: domain.clone(),
-                root,
+                root: docroot,
                 port,
                 server,
                 ssl: self.site_draft.ssl,
                 enabled: true,
-                remark: String::new(),
+                remark,
             };
             match write_vhost(&site) {
                 Ok(path) => {
                     self.add_app_log(
                         LogLevel::Info,
                         &format!(
-                            "Created site {} (vhost written to {}; OS hosts file not modified)",
+                            "Created site {} (vhost written to {}; port {}; SSL={})",
                             domain,
-                            path.display()
+                            path.display(),
+                            port,
+                            site.ssl
                         ),
                     );
                 }
@@ -528,14 +713,67 @@ impl App {
                     );
                 }
             }
-            self.sites.push(site);
-            self.save_settings();
-            self.toast(&format!("Site {} created", domain));
+
+            if framework > 0 {
+                let target_dir = {
+                    let p = std::path::Path::new(&base_root);
+                    if p.is_absolute() {
+                        p.to_path_buf()
+                    } else {
+                        let rel = base_root
+                            .trim_start_matches("./")
+                            .trim_start_matches(".\\");
+                        crate::model::app_base_dir().join(rel)
+                    }
+                };
+                let proxy = self.proxy_url();
+                let dom_clone = domain.clone();
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.scaffold_rx = Some(rx);
+                std::thread::spawn(move || {
+                    let res = installer::scaffold_framework(
+                        framework,
+                        &target_dir,
+                        &dom_clone,
+                        proxy.as_deref(),
+                    );
+                    let _ = tx.send(res);
+                });
+                self.toast(&format!(
+                    "Site {} created — installing {}…",
+                    domain, frameworks[framework]
+                ));
+            } else {
+                self.toast(&format!("Site {} created", domain));
+            }
+
+            if let Some(edit_idx) = self.site_edit {
+                if let Some(old_site) = self.sites.get(edit_idx).cloned() {
+                    if !old_site.domain.eq_ignore_ascii_case(&site.domain) {
+                        let _ = std::fs::remove_file(crate::app::actions::vhost_path_for(&old_site));
+                    }
+                }
+                if edit_idx < self.sites.len() {
+                    self.sites[edit_idx] = site;
+                }
+                self.save_settings();
+                self.toast(&format!("Site {} updated", domain));
+            } else {
+                self.sites.push(site);
+                self.save_settings();
+            }
+            self.site_edit = None;
             self.site_draft.domain.clear();
             self.site_draft.root = format!("{}/", self.setup_root.trim_end_matches(['/', '\\']));
+            self.site_draft.port = "80".to_string();
+            self.site_draft.ssl = false;
+            self.site_draft.framework = 0;
             self.site_modal = false;
         } else {
             self.site_modal = open && !close;
+            if !self.site_modal {
+                self.site_edit = None;
+            }
         }
     }
 
@@ -553,8 +791,10 @@ impl App {
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .default_width(400.0)
+            .min_width(410.0)
+            .max_width(410.0)
             .show(ctx, |ui| {
+                ui.set_width(410.0);
                 let ink = title_ink(&pal, self.light, self.title_color);
                 if modal_header(ui, &pal, ink, "New job") {
                     close = true;
@@ -563,20 +803,23 @@ impl App {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.cron_draft.name)
                         .hint_text("clear cache")
+                        .margin(egui::Margin::symmetric(10.0, 6.0))
                         .desired_width(f32::INFINITY),
                 );
-                ui.add_space(7.0);
+                ui.add_space(9.0);
                 field_label(ui, &pal, "Schedule");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.cron_draft.expr)
                         .hint_text("*/5 * * * *")
+                        .margin(egui::Margin::symmetric(10.0, 6.0))
                         .desired_width(f32::INFINITY),
                 );
-                ui.add_space(7.0);
+                ui.add_space(9.0);
                 field_label(ui, &pal, "Command");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.cron_draft.command)
                         .hint_text("echo hello")
+                        .margin(egui::Margin::symmetric(10.0, 6.0))
                         .desired_width(f32::INFINITY),
                 );
                 if let Some(e) = &err {
@@ -651,28 +894,29 @@ impl App {
         }
         let cached_listing = self.picker_dirs_cache.2.clone();
 
-        egui::Window::new(if ind {
+        let picker_title = if target == 2 {
+            if ind {
+                "Pilih folder situs"
+            } else {
+                "Choose a site folder"
+            }
+        } else if ind {
             "Pilih folder model"
         } else {
             "Choose a models folder"
-        })
+        };
+
+        egui::Window::new(picker_title)
         .open(&mut open)
         .title_bar(false)
         .collapsible(false)
-        .resizable(true)
-        .default_width(470.0)
+        .resizable(false)
+        .min_width(470.0)
+        .max_width(470.0)
         .show(ctx, |ui| {
+            ui.set_width(470.0);
             let ink = title_ink(&pal, self.light, self.title_color);
-            if modal_header(
-                ui,
-                &pal,
-                ink,
-                if ind {
-                    "Pilih folder model"
-                } else {
-                    "Choose a models folder"
-                },
-            ) {
+            if modal_header(ui, &pal, ink, picker_title) {
                 close = true;
             }
             ui.label(
@@ -773,24 +1017,35 @@ impl App {
         });
 
         if set_default {
-            self.picker_path = default_models_dir(target);
+            self.picker_path = if target == 2 {
+                crate::model::app_base_dir()
+                    .join("www")
+                    .display()
+                    .to_string()
+            } else {
+                default_models_dir(target)
+            };
         }
         if let Some(p) = go {
             self.picker_path = p;
         }
         if choose {
             let path = self.picker_path.trim().to_string();
-            if target == 0 {
-                self.models_ollama = path;
+            if target == 2 {
+                self.site_draft.root = path;
             } else {
-                self.models_llamacpp = path;
+                if target == 0 {
+                    self.models_ollama = path;
+                } else {
+                    self.models_llamacpp = path;
+                }
+                self.save_settings();
+                self.toast(if ind {
+                    "Lokasi model disimpan"
+                } else {
+                    "Model folder saved"
+                });
             }
-            self.save_settings();
-            self.toast(if ind {
-                "Lokasi model disimpan"
-            } else {
-                "Model folder saved"
-            });
             close = true;
         }
         if close || !open {

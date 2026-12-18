@@ -459,7 +459,7 @@ fn run_install(
                 msg: "Downloading rustup-init.exe…".to_string(),
                 pct: Some(0.20),
             });
-            let tmp_exe = std::env::temp_dir().join("rustenv-rustup-init.exe");
+            let tmp_exe = std::env::temp_dir().join("rustup-init.exe");
             download_file_curl("https://win.rustup.rs/x86_64", &tmp_exe, proxy)?;
 
             let _ = tx.send(InstallEvent::Progress {
@@ -982,6 +982,159 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// Scaffold a web framework (`1 = Laravel PHP`, `2 = Laravel Rust`, `3 = CodeIgniter 4`)
+/// into `target_dir` in a background thread.
+pub fn scaffold_framework(
+    framework: usize,
+    target_dir: &Path,
+    domain: &str,
+    proxy: Option<&str>,
+) -> Result<String, String> {
+    let _ = std::fs::create_dir_all(target_dir);
+    match framework {
+        1 => {
+            // Laravel PHP: prefer composer if available, otherwise download official laravel/laravel starter ZIP.
+            if let Some(composer) = find_on_path("composer.bat").or_else(|| find_on_path("composer")) {
+                let mut cmd = Command::new(composer);
+                cmd.args(["create-project", "--prefer-dist", "laravel/laravel"])
+                    .arg(target_dir)
+                    .stdin(Stdio::null());
+                if let Some(p) = proxy {
+                    cmd.env("HTTP_PROXY", p).env("HTTPS_PROXY", p);
+                }
+                #[cfg(windows)]
+                cmd.creation_flags(CREATE_NO_WINDOW);
+                if let Ok(out) = cmd.output() {
+                    if out.status.success() {
+                        return Ok("Laravel PHP scaffolded via Composer".to_string());
+                    }
+                }
+            }
+            download_and_extract_starter_zip(
+                "laravel",
+                "https://github.com/laravel/laravel/archive/refs/heads/11.x.zip",
+                target_dir,
+                proxy,
+            )?;
+            Ok("Laravel PHP starter extracted (run `composer install` to fetch vendor)".to_string())
+        }
+        2 => {
+            // Laravel Rust (Loco/Axum-style starter using local Rust toolchain).
+            let cargo = crate::model::app_base_dir()
+                .join("data")
+                .join("rust")
+                .join("bin")
+                .join("cargo.exe");
+            let cargo_bin = if cargo.is_file() {
+                cargo
+            } else {
+                find_on_path("cargo.exe")
+                    .or_else(|| find_on_path("cargo"))
+                    .ok_or_else(|| "cargo.exe not found — install & start Rust first".to_string())?
+            };
+            let pkg_name: String = domain
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '_' })
+                .collect();
+            let pkg = if pkg_name.is_empty() || pkg_name.starts_with(|c: char| c.is_ascii_digit()) {
+                format!("app_{}", pkg_name)
+            } else {
+                pkg_name
+            };
+            let mut cmd = Command::new(&cargo_bin);
+            cmd.args(["init", "--name", &pkg])
+                .arg(target_dir)
+                .stdin(Stdio::null());
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            let out = cmd
+                .output()
+                .map_err(|e| format!("failed to run cargo init: {}", e))?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(format!("cargo init failed: {}", err));
+            }
+            let main_rs = format!(
+                "// Laravel-inspired Rust web starter for {domain}\n\
+                 use std::io::{{Read, Write}};\n\
+                 use std::net::TcpListener;\n\n\
+                 fn main() {{\n\
+                     let addr = \"127.0.0.1:3000\";\n\
+                     let listener = TcpListener::bind(addr).expect(\"failed to bind\");\n\
+                     println!(\"Laravel Rust starter listening on http://{{}}\", addr);\n\
+                     for stream in listener.incoming().flatten() {{\n\
+                         let mut s = stream;\n\
+                         let mut buf = [0u8; 512];\n\
+                         let _ = s.read(&mut buf);\n\
+                         let body = \"<h1>{domain} — Laravel Rust Ready</h1>\";\n\
+                         let resp = format!(\"HTTP/1.1 200 OK\\r\\nContent-Type: text/html\\r\\nContent-Length: {{}}\\r\\n\\r\\n{{}}\", body.len(), body);\n\
+                         let _ = s.write_all(resp.as_bytes());\n\
+                     }}\n\
+                 }}\n",
+                domain = domain
+            );
+            let _ = std::fs::write(target_dir.join("src").join("main.rs"), main_rs);
+            Ok("Laravel Rust starter initialized via Cargo".to_string())
+        }
+        3 => {
+            // CodeIgniter 4: prefer composer if available, otherwise download official appstarter ZIP.
+            if let Some(composer) = find_on_path("composer.bat").or_else(|| find_on_path("composer")) {
+                let mut cmd = Command::new(composer);
+                cmd.args(["create-project", "codeigniter4/appstarter"])
+                    .arg(target_dir)
+                    .stdin(Stdio::null());
+                if let Some(p) = proxy {
+                    cmd.env("HTTP_PROXY", p).env("HTTPS_PROXY", p);
+                }
+                #[cfg(windows)]
+                cmd.creation_flags(CREATE_NO_WINDOW);
+                if let Ok(out) = cmd.output() {
+                    if out.status.success() {
+                        return Ok("CodeIgniter 4 scaffolded via Composer".to_string());
+                    }
+                }
+            }
+            download_and_extract_starter_zip(
+                "codeigniter4",
+                "https://github.com/codeigniter4/appstarter/archive/refs/heads/develop.zip",
+                target_dir,
+                proxy,
+            )?;
+            Ok("CodeIgniter 4 starter extracted (run `composer install` to fetch vendor)".to_string())
+        }
+        _ => Ok("Empty site directory ready".to_string()),
+    }
+}
+
+fn download_and_extract_starter_zip(
+    slug: &str,
+    url: &str,
+    target_dir: &Path,
+    proxy: Option<&str>,
+) -> Result<(), String> {
+    let _ = std::fs::create_dir_all(target_dir);
+    let tmp_zip = std::env::temp_dir().join(format!("rustenv-fw-{}.zip", slug));
+    let tmp_dir = std::env::temp_dir().join(format!("rustenv-fw-{}-ext", slug));
+    let _ = std::fs::remove_file(&tmp_zip);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let _ = std::fs::create_dir_all(&tmp_dir);
+    download_file_curl(url, &tmp_zip, proxy)?;
+    let ps = format!(
+        "$ProgressPreference='SilentlyContinue'; \
+         Unblock-File -Path '{zip}' -ErrorAction SilentlyContinue; \
+         Expand-Archive -Path '{zip}' -DestinationPath '{ext}' -Force; \
+         $top = Get-ChildItem -Path '{ext}' -Directory | Select-Object -First 1; \
+         $srcDir = if ($top) {{ $top.FullName }} else {{ '{ext}' }}; \
+         Get-ChildItem -Path $srcDir -Force | ForEach-Object {{ Copy-Item -Path $_.FullName -Destination '{dst}' -Recurse -Force }}; \
+         Remove-Item -Force '{zip}' -ErrorAction SilentlyContinue; \
+         Remove-Item -Recurse -Force '{ext}' -ErrorAction SilentlyContinue",
+        zip = tmp_zip.display().to_string().replace('\'', "''"),
+        ext = tmp_dir.display().to_string().replace('\'', "''"),
+        dst = target_dir.display().to_string().replace('\'', "''"),
+    );
+    run_ps(&ps)
 }
 
 #[cfg(test)]

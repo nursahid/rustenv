@@ -233,6 +233,7 @@ pub struct SiteDraft {
     pub port: String,
     pub server: usize,
     pub ssl: bool,
+    pub framework: usize,
 }
 
 pub struct CronDraft {
@@ -291,6 +292,22 @@ impl DbConsoleState {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ToastKind {
+    Success,
+    Info,
+    Warning,
+    Error,
+}
+
+#[derive(Clone)]
+pub struct ToastItem {
+    pub kind: ToastKind,
+    pub title: String,
+    pub text: String,
+    pub created_at: f64,
+}
+
 // ---------------------------------------------------------------------------
 // App state
 // ---------------------------------------------------------------------------
@@ -308,12 +325,20 @@ pub struct App {
     pub procs: ProcessManager,
     pub cron_runner: CronRunner,
     pub installer: InstallManager,
+    pub sqlweb: crate::infra::sqlweb::SqlWebManager,
+    pub tray: Option<crate::infra::tray::TrayController>,
+    pub tray_exit_requested: bool,
+    pub hidden_to_tray: bool,
+    pub sqlweb_url_draft: String,
+    pub scaffold_rx: Option<Receiver<Result<String, String>>>,
+    pub browse_rx: Option<Receiver<Option<String>>>,
     pub installing: HashSet<String>,
     pub auto_start_after_install: HashSet<String>,
     pub install_status: HashMap<String, (String, Option<f32>)>,
 
     pub sites: Vec<Site>,
     pub site_modal: bool,
+    pub site_edit: Option<usize>,
     pub site_draft: SiteDraft,
 
     pub cron: Vec<CronJob>,
@@ -331,6 +356,7 @@ pub struct App {
     pub cfg_draft: String,
     pub cfg_for: Option<usize>,
 
+    pub toasts: Vec<ToastItem>,
     pub toast: Option<(String, f64)>,
 
     pub setup_root: String,
@@ -440,6 +466,11 @@ impl App {
             None,
         ));
 
+        let tray = if shot.is_none() {
+            crate::infra::tray::TrayController::new()
+        } else {
+            None
+        };
         let mut app = App {
             pal,
             light: false,
@@ -452,17 +483,26 @@ impl App {
             procs: ProcessManager::new(),
             cron_runner: CronRunner::new(),
             installer: InstallManager::new(),
+            sqlweb: crate::infra::sqlweb::SqlWebManager::new(),
+            tray,
+            tray_exit_requested: false,
+            hidden_to_tray: false,
+            sqlweb_url_draft: String::new(),
+            scaffold_rx: None,
+            browse_rx: None,
             installing: HashSet::new(),
             auto_start_after_install: HashSet::new(),
             install_status: HashMap::new(),
             sites: default_sites(),
             site_modal: false,
+            site_edit: None,
             site_draft: SiteDraft {
                 domain: String::new(),
                 root: "./www/".to_string(),
                 port: "80".to_string(),
                 server: 0,
                 ssl: false,
+                framework: 0,
             },
             cron: Vec::new(),
             cron_modal: false,
@@ -480,6 +520,7 @@ impl App {
             app_log: VecDeque::new(),
             cfg_draft: String::new(),
             cfg_for: None,
+            toasts: Vec::new(),
             toast: None,
             setup_root: "./www".to_string(),
             setup_bins_dir: app_base_dir().join("data").display().to_string(),
@@ -637,6 +678,58 @@ impl App {
     }
 
     pub fn toast(&mut self, text: &str) {
+        let low = text.to_ascii_lowercase();
+        let kind = if low.contains("fail")
+            || low.contains("error")
+            || low.contains("gagal")
+            || low.contains("blocked")
+            || low.contains("could not")
+        {
+            ToastKind::Error
+        } else if low.contains("missing")
+            || low.contains("stopped")
+            || low.contains("first")
+            || low.contains("already")
+            || low.contains("must ")
+            || low.contains("enter a valid")
+            || low.contains("cannot")
+            || low.contains("warning")
+        {
+            ToastKind::Warning
+        } else if low.contains("installed")
+            || low.contains("created")
+            || low.contains("updated")
+            || low.contains("saved")
+            || low.contains("ready")
+            || low.contains("added")
+            || low.contains("synced")
+            || low.contains("disimpan")
+            || low.contains("opened")
+        {
+            ToastKind::Success
+        } else {
+            ToastKind::Info
+        };
+        self.toast_with(kind, text);
+    }
+
+    pub fn toast_with(&mut self, kind: ToastKind, text: &str) {
+        let title = match kind {
+            ToastKind::Success => "Success",
+            ToastKind::Info => "Info",
+            ToastKind::Warning => "Warning",
+            ToastKind::Error => "Error",
+        }
+        .to_string();
+        self.toasts.push(ToastItem {
+            kind,
+            title,
+            text: text.to_string(),
+            created_at: self.now,
+        });
+        while self.toasts.len() > 5 {
+            self.toasts.remove(0);
+        }
         self.toast = Some((text.to_string(), self.now));
     }
 
@@ -752,6 +845,68 @@ impl eframe::App for App {
         self.now = ctx.input(|i| i.time);
         self.tick();
 
+        // Poll native Windows System Tray icon & popup menu events.
+        let tray_cmds = self
+            .tray
+            .as_ref()
+            .map(|t| t.poll())
+            .unwrap_or_default();
+        for cmd in tray_cmds {
+            match cmd {
+                crate::infra::tray::TrayCommand::ShowMain => {
+                    self.hidden_to_tray = false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                }
+                crate::infra::tray::TrayCommand::StartAll => {
+                    self.apply(Act::StartAll);
+                }
+                crate::infra::tray::TrayCommand::StopAll => {
+                    self.apply(Act::StopAll);
+                }
+                crate::infra::tray::TrayCommand::ToggleService(id) => {
+                    if let Some(idx) = self.services.iter().position(|s| s.id == id) {
+                        if matches!(
+                            self.services[idx].state,
+                            SvcState::Running | SvcState::Starting
+                        ) {
+                            self.apply(Act::Stop(idx));
+                        } else {
+                            self.apply(Act::Start(idx));
+                        }
+                    }
+                }
+                crate::infra::tray::TrayCommand::Exit => {
+                    self.tray_exit_requested = true;
+                    self.procs.stop_all();
+                    self.sqlweb.stop();
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            }
+        }
+        if let Some(tray) = &self.tray {
+            let running_ids: Vec<String> = self
+                .services
+                .iter()
+                .filter(|s| s.state == SvcState::Running)
+                .map(|s| s.id.clone())
+                .collect();
+            tray.sync_states(&running_ids);
+        }
+
+        // When Auto-Start is enabled, closing the window minimizes to System Tray
+        // so RustEnv stays accessible from the taskbar tray icon (Exit via tray menu).
+        if ctx.input(|i| i.viewport().close_requested())
+            && self.setup_autostart
+            && self.tray.is_some()
+            && !self.tray_exit_requested
+        {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+            self.hidden_to_tray = true;
+        }
+
         self.top_bar(ctx);
         self.sidebar(ctx);
 
@@ -783,7 +938,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.1.0")
+                            RichText::new("RustEnv 0.2.0")
                                 .size(12.6)
                                 .color(pal.muted),
                         );
@@ -823,12 +978,18 @@ impl eframe::App for App {
         let needs_fast_repaint = self.shot.is_some()
             || self.chat_busy
             || !self.installing.is_empty()
+            || self.sqlweb.building
+            || self.scaffold_rx.is_some()
+            || self.browse_rx.is_some()
             || self.port_scan_rx.is_some()
+            || !self.toasts.is_empty()
             || self.toast.is_some()
             || self.services.iter().any(|s| s.state.busy());
 
         if needs_fast_repaint {
             ctx.request_repaint();
+        } else if self.hidden_to_tray || self.tray.is_some() {
+            ctx.request_repaint_after(Duration::from_millis(250));
         } else {
             ctx.request_repaint_after(Duration::from_secs(1));
         }

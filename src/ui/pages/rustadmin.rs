@@ -33,7 +33,7 @@ impl App {
                 );
                 ui.label(
                     RichText::new(
-                        "Database management console (in-memory sample schema). Opens once that service is running.",
+                        "Database management powered by sql-web (assets/sources/sql-web) · MySQL, MariaDB, PostgreSQL & SQLite.",
                     )
                     .size(13.5)
                     .color(pal.muted),
@@ -77,6 +77,103 @@ impl App {
         let port = self.service_port(d.service_id());
         let running = self.svc_running(d.service_id());
         let svc = self.svc_index(d.service_id());
+
+        let default_db_url = match provider {
+            0 => format!("mysql://root@127.0.0.1:{}/mysql", port),
+            1 => format!("mysql://root@127.0.0.1:{}/mysql", port),
+            _ => format!("postgres://postgres@127.0.0.1:{}/postgres", port),
+        };
+        if self.sqlweb_url_draft.is_empty()
+            || (self.sqlweb_url_draft.starts_with("mysql://root@127.0.0.1:")
+                && provider == 2)
+            || (self.sqlweb_url_draft.starts_with("postgres://postgres@127.0.0.1:")
+                && provider != 2)
+        {
+            self.sqlweb_url_draft = default_db_url.clone();
+        }
+
+        let sqlweb_has_bin = crate::infra::sqlweb::SqlWebManager::find_exe().is_some();
+        let sqlweb_running = self.sqlweb.is_running();
+        let sqlweb_building = self.sqlweb.building;
+        let sqlweb_active_url = self.sqlweb.active_url.clone();
+        let mut want_launch_sqlweb = false;
+        let mut want_stop_sqlweb = false;
+        let mut want_open_sqlweb = false;
+        let mut want_build_sqlweb = false;
+
+        setup_card(ui, &pal, "sql-web Database Manager (assets/sources/sql-web)", |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Database URL").size(12.5).color(pal.muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.sqlweb_url_draft)
+                        .hint_text(&default_db_url)
+                        .desired_width(320.0),
+                );
+                ui.add_space(6.0);
+                ui.label(RichText::new("Password").size(12.5).color(pal.muted));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.sqlweb.password)
+                        .desired_width(96.0),
+                );
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if sqlweb_running {
+                        if ghost_button(ui, &pal, "Stop").clicked() {
+                            want_stop_sqlweb = true;
+                        }
+                        if primary_button(ui, &pal, "Open sql-web", 112.0).clicked() {
+                            want_open_sqlweb = true;
+                        }
+                    } else if sqlweb_building {
+                        ui.spinner();
+                        ui.label(RichText::new("Building sql-web…").size(12.5).color(pal.warn));
+                    } else if sqlweb_has_bin {
+                        if primary_button(ui, &pal, "Launch sql-web", 122.0).clicked() {
+                            want_launch_sqlweb = true;
+                        }
+                    } else if primary_button(ui, &pal, "Build sql-web", 116.0).clicked() {
+                        want_build_sqlweb = true;
+                    }
+                });
+            });
+            if let Some(ref url) = sqlweb_active_url {
+                ui.add_space(4.0);
+                ui.label(
+                    RichText::new(format!(
+                        "sql-web running at {}  ·  login password: {}",
+                        url, self.sqlweb.password
+                    ))
+                    .size(12.0)
+                    .color(pal.ok),
+                );
+            }
+        });
+        ui.add_space(8.0);
+
+        if want_build_sqlweb {
+            match self.sqlweb.start_build() {
+                Ok(()) => self.toast("Building sql-web from assets/sources/sql-web…"),
+                Err(e) => self.toast(&e),
+            }
+        }
+        if want_launch_sqlweb {
+            let db_url = self.sqlweb_url_draft.trim().to_string();
+            match self.sqlweb.launch(&db_url, 8089) {
+                Ok(url) => {
+                    let _ = crate::infra::os_open::open_in_browser(&url);
+                    self.toast(&format!("sql-web opened at {}", url));
+                }
+                Err(e) => self.toast(&e),
+            }
+        }
+        if want_open_sqlweb {
+            if let Some(ref url) = sqlweb_active_url {
+                let _ = crate::infra::os_open::open_in_browser(url);
+            }
+        }
+        if want_stop_sqlweb {
+            self.sqlweb.stop();
+            self.toast("sql-web stopped");
+        }
 
         egui::ScrollArea::vertical()
             .id_salt("rustadmin_body")

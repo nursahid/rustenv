@@ -78,6 +78,8 @@ fn main() -> eframe::Result<()> {
         {
             viewport = viewport.with_window_level(egui::WindowLevel::AlwaysOnBottom);
         }
+    } else if parsed.start_in_tray {
+        viewport = viewport.with_visible(false);
     }
 
     let options = eframe::NativeOptions {
@@ -134,6 +136,9 @@ fn main() -> eframe::Result<()> {
             }
             if parsed.start_newgroup {
                 app.open_group_dialog(None);
+            }
+            if parsed.start_in_tray {
+                app.hidden_to_tray = true;
             }
             Ok(Box::new(app))
         }),

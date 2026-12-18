@@ -1,4 +1,5 @@
 target/
+assets/sources/sql-web/target/
 docs/
 *.log
 *.err

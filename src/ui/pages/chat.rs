@@ -155,101 +155,111 @@ impl App {
 
         let composer_h = 96.0;
         let transcript_h = (ui.available_height() - composer_h).max(150.0);
-        egui::ScrollArea::vertical()
-            .id_salt("chat_log")
-            .max_height(transcript_h)
-            .auto_shrink([false, false])
-            .stick_to_bottom(true)
-            .show(ui, |ui| {
-                if self.chat.is_empty() {
-                    ui.add_space(46.0);
-                    ui.vertical_centered(|ui| {
-                        ui.label(
-                            RichText::new("Nothing here yet")
-                                .size(theme::TEXT_LG)
-                                .color(skin.text),
-                        );
-                        ui.add_space(2.0);
-                        ui.label(
-                            RichText::new(
-                                "Start a local model server (Ollama or llama.cpp), pick a model above, then ask something.",
-                            )
-                            .size(theme::TEXT_XS)
-                            .color(skin.muted),
-                        );
-                    });
-                    ui.add_space(24.0);
-                }
-                let last_idx = self.chat.len().saturating_sub(1);
-                for (idx, (mine, text, meta)) in self.chat.iter().enumerate() {
-                    if self.chat_busy && self.chat_streaming_started && idx == last_idx && !*mine {
-                        let live_text = format!("{}▍", text);
-                        chat_row(ui, &skin, false, &live_text, None);
-                    } else {
-                        chat_row(ui, &skin, *mine, text, meta.as_deref());
-                    }
-                    ui.add_space(14.0);
-                }
-                if self.chat_busy && !self.chat_streaming_started {
-                    chat_thinking_row(ui, &skin, self.now - self.chat_started_at);
-                    ui.add_space(14.0);
-                }
-            });
-        ui.add_space(10.0);
-
         let mut input = self.chat_input.clone();
         let mut send = false;
         egui::Frame::none()
-            .fill(skin.panel)
-            .rounding(Rounding::same(theme::RADIUS_PILL))
-            .stroke(Stroke::new(1.0_f32, skin.line))
-            .inner_margin(egui::Margin::symmetric(14.0, 7.0))
+            .inner_margin(egui::Margin::symmetric(24.0, 0.0))
             .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("chat_log")
+                    .max_height(transcript_h)
+                    .auto_shrink([false, false])
+                    .stick_to_bottom(true)
+                    .show(ui, |ui| {
+                        if self.chat.is_empty() {
+                            ui.add_space(46.0);
+                            ui.vertical_centered(|ui| {
+                                ui.label(
+                                    RichText::new("Nothing here yet")
+                                        .size(theme::TEXT_LG)
+                                        .color(skin.text),
+                                );
+                                ui.add_space(2.0);
+                                ui.label(
+                                    RichText::new(
+                                        "Start a local model server (Ollama or llama.cpp), pick a model above, then ask something.",
+                                    )
+                                    .size(theme::TEXT_XS)
+                                    .color(skin.muted),
+                                );
+                            });
+                            ui.add_space(24.0);
+                        }
+                        let last_idx = self.chat.len().saturating_sub(1);
+                        for (idx, (mine, text, meta)) in self.chat.iter().enumerate() {
+                            if self.chat_busy
+                                && self.chat_streaming_started
+                                && idx == last_idx
+                                && !*mine
+                            {
+                                let live_text = format!("{}▍", text);
+                                chat_row(ui, &skin, false, &live_text, None);
+                            } else {
+                                chat_row(ui, &skin, *mine, text, meta.as_deref());
+                            }
+                            ui.add_space(14.0);
+                        }
+                        if self.chat_busy && !self.chat_streaming_started {
+                            chat_thinking_row(ui, &skin, self.now - self.chat_started_at);
+                            ui.add_space(14.0);
+                        }
+                    });
+                ui.add_space(10.0);
+
+                egui::Frame::none()
+                    .fill(skin.panel)
+                    .rounding(Rounding::same(theme::RADIUS_PILL))
+                    .stroke(Stroke::new(1.0_f32, skin.line))
+                    .inner_margin(egui::Margin::symmetric(14.0, 7.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("›")
+                                    .size(theme::TEXT_LG)
+                                    .color(skin.muted.gamma_multiply(0.7)),
+                            );
+                            let width = (ui.available_width() - 62.0).max(120.0);
+                            let resp = ui.add(
+                                egui::TextEdit::singleline(&mut input)
+                                    .hint_text("Message the model on this computer …")
+                                    .desired_width(width)
+                                    .font(egui::TextStyle::Body)
+                                    .frame(false)
+                                    .text_color(skin.text),
+                            );
+                            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                send = true;
+                            }
+                            let btn = ui.add_enabled(
+                                !self.chat_busy,
+                                egui::Button::new(
+                                    RichText::new("↑").size(theme::TEXT_LG).color(skin.send_fg),
+                                )
+                                .fill(if self.chat_busy {
+                                    skin.panel2
+                                } else {
+                                    skin.send_bg
+                                })
+                                .rounding(Rounding::same(19.0))
+                                .min_size(Vec2::splat(38.0)),
+                            );
+                            if btn.clicked() {
+                                send = true;
+                            }
+                        });
+                    });
+                ui.add_space(6.0);
                 ui.horizontal(|ui| {
+                    ui.add_space(6.0);
                     ui.label(
-                        RichText::new("›")
-                            .size(theme::TEXT_LG)
-                            .color(skin.muted.gamma_multiply(0.7)),
-                    );
-                    let width = (ui.available_width() - 62.0).max(120.0);
-                    let resp = ui.add(
-                        egui::TextEdit::singleline(&mut input)
-                            .hint_text("Message the model on this computer …")
-                            .desired_width(width)
-                            .font(egui::TextStyle::Body)
-                            .frame(false)
-                            .text_color(skin.text),
-                    );
-                    if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                        send = true;
-                    }
-                    let btn = ui.add_enabled(
-                        !self.chat_busy,
-                        egui::Button::new(
-                            RichText::new("↑").size(theme::TEXT_LG).color(skin.send_fg),
+                        RichText::new(
+                            "Enter sends  ·  the answer comes from the model on this computer",
                         )
-                        .fill(if self.chat_busy {
-                            skin.panel2
-                        } else {
-                            skin.send_bg
-                        })
-                        .rounding(Rounding::same(19.0))
-                        .min_size(Vec2::splat(38.0)),
+                        .size(theme::TEXT_XS)
+                        .color(skin.muted.gamma_multiply(0.85)),
                     );
-                    if btn.clicked() {
-                        send = true;
-                    }
                 });
             });
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.add_space(6.0);
-            ui.label(
-                RichText::new("Enter sends  ·  the answer comes from the model on this computer")
-                    .size(theme::TEXT_XS)
-                    .color(skin.muted.gamma_multiply(0.85)),
-            );
-        });
         self.chat_input = input;
         if settings_dirty {
             self.save_settings();

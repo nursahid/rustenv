@@ -34,22 +34,34 @@ pub const SIDEBAR_W: f32 = 276.0;
 /// this is empty and egui's own font is kept.
 const UI_FONT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ui-font.ttf"));
 
+/// Embedded FontAwesome 6 Free Solid icon font for crisp UI chevrons and icons.
+const FA_SOLID_FONT: &[u8] = include_bytes!("../assets/fonts/fa-solid-900.ttf");
+
 pub fn has_embedded_font() -> bool {
     UI_FONT.len() > 2048
 }
 
-/// Install the embedded typeface as the one used for all proportional text.
+/// Install the embedded typeface and FontAwesome Solid icon font.
 pub fn install_fonts(ctx: &egui::Context) {
-    if !has_embedded_font() {
-        return;
-    }
     let mut defs = FontDefinitions::default();
+    if has_embedded_font() {
+        defs.font_data
+            .insert("ui-sans".to_owned(), FontData::from_static(UI_FONT));
+        defs.families
+            .entry(FontFamily::Proportional)
+            .or_default()
+            .insert(0, "ui-sans".to_owned());
+    }
     defs.font_data
-        .insert("ui-sans".to_owned(), FontData::from_static(UI_FONT));
+        .insert("fa-solid".to_owned(), FontData::from_static(FA_SOLID_FONT));
+    defs.families
+        .entry(FontFamily::Name("fa-solid".into()))
+        .or_default()
+        .push("fa-solid".to_owned());
     defs.families
         .entry(FontFamily::Proportional)
         .or_default()
-        .insert(0, "ui-sans".to_owned());
+        .push("fa-solid".to_owned());
     ctx.set_fonts(defs);
 }
 
@@ -73,9 +85,15 @@ pub fn apply(ctx: &egui::Context, pal: &Pal, light: bool) {
         egui::Visuals::dark()
     };
 
-    style.spacing.item_spacing = Vec2::new(SP2 + 2.0, SP2 - 1.0);
-    style.spacing.button_padding = Vec2::new(SP3 + 2.0, 6.0);
-    style.spacing.interact_size = Vec2::new(44.0, BTN_H);
+    style.spacing.item_spacing = Vec2::new(SP2 + 2.0, SP2 + 1.0);
+    style.spacing.button_padding = Vec2::new(SP3 + 2.0, 7.0);
+    style.spacing.interact_size = Vec2::new(44.0, BTN_H + 2.0);
+    style.spacing.window_margin = egui::Margin {
+        left: 18.0,
+        right: 18.0,
+        top: 14.0,
+        bottom: 18.0,
+    };
     style.spacing.menu_margin = egui::Margin::same(8.0);
 
     // Always-visible, chunky scroll bars: a long page must never look cut off.

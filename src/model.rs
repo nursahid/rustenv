@@ -47,37 +47,39 @@ pub struct Pal {
 }
 
 impl Pal {
+    /// Tailwind CSS Slate + Indigo + Emerald + Amber + Rose dark palette.
     pub const fn dark() -> Self {
         Self {
-            bg: Color32::from_rgb(0x0e, 0x0f, 0x14),
-            panel: Color32::from_rgb(0x15, 0x17, 0x1e),
-            card: Color32::from_rgb(0x1b, 0x1e, 0x27),
-            card2: Color32::from_rgb(0x22, 0x26, 0x31),
-            border: Color32::from_rgb(0x2b, 0x30, 0x3d),
-            text: Color32::from_rgb(0xe9, 0xeb, 0xf1),
-            muted: Color32::from_rgb(0x94, 0x9c, 0xad),
-            accent: Color32::from_rgb(0x7c, 0x5c, 0xff),
-            accent_soft: Color32::from_rgb(0x2b, 0x25, 0x4f),
-            ok: Color32::from_rgb(0x39, 0xd3, 0x8a),
-            warn: Color32::from_rgb(0xf5, 0xa5, 0x24),
-            danger: Color32::from_rgb(0xf0, 0x6b, 0x6b),
+            bg: Color32::from_rgb(0x02, 0x06, 0x17),          // slate-950
+            panel: Color32::from_rgb(0x0f, 0x17, 0x2a),       // slate-900
+            card: Color32::from_rgb(0x1e, 0x29, 0x3b),        // slate-800
+            card2: Color32::from_rgb(0x28, 0x35, 0x48),       // slate-750
+            border: Color32::from_rgb(0x33, 0x41, 0x55),      // slate-700
+            text: Color32::from_rgb(0xf8, 0xfa, 0xfc),        // slate-50
+            muted: Color32::from_rgb(0x94, 0xa3, 0xb8),       // slate-400
+            accent: Color32::from_rgb(0x63, 0x66, 0xf1),      // indigo-500
+            accent_soft: Color32::from_rgb(0x1e, 0x1b, 0x4b), // indigo-950
+            ok: Color32::from_rgb(0x10, 0xb9, 0x81),          // emerald-500
+            warn: Color32::from_rgb(0xf5, 0x9e, 0x0b),        // amber-500
+            danger: Color32::from_rgb(0xf4, 0x3f, 0x5e),      // rose-500
         }
     }
 
+    /// Tailwind CSS Slate + Indigo light palette.
     pub const fn light() -> Self {
         Self {
-            bg: Color32::from_rgb(0xf4, 0xf5, 0xf9),
-            panel: Color32::from_rgb(0xff, 0xff, 0xff),
-            card: Color32::from_rgb(0xff, 0xff, 0xff),
-            card2: Color32::from_rgb(0xf1, 0xf2, 0xf7),
-            border: Color32::from_rgb(0xdd, 0xe0, 0xe8),
-            text: Color32::from_rgb(0x1d, 0x20, 0x29),
-            muted: Color32::from_rgb(0x68, 0x6f, 0x7e),
-            accent: Color32::from_rgb(0x5b, 0x3d, 0xe0),
-            accent_soft: Color32::from_rgb(0xe8, 0xe2, 0xff),
-            ok: Color32::from_rgb(0x12, 0x9e, 0x64),
-            warn: Color32::from_rgb(0xb4, 0x6f, 0x00),
-            danger: Color32::from_rgb(0xcc, 0x3b, 0x3b),
+            bg: Color32::from_rgb(0xf8, 0xfa, 0xfc),          // slate-50
+            panel: Color32::from_rgb(0xff, 0xff, 0xff),       // white
+            card: Color32::from_rgb(0xff, 0xff, 0xff),        // white
+            card2: Color32::from_rgb(0xf1, 0xf5, 0xf9),       // slate-100
+            border: Color32::from_rgb(0xe2, 0xe8, 0xf0),      // slate-200
+            text: Color32::from_rgb(0x0f, 0x17, 0x2a),        // slate-900
+            muted: Color32::from_rgb(0x64, 0x74, 0x8b),       // slate-500
+            accent: Color32::from_rgb(0x4f, 0x46, 0xe5),      // indigo-600
+            accent_soft: Color32::from_rgb(0xe0, 0xe7, 0xff), // indigo-100
+            ok: Color32::from_rgb(0x05, 0x96, 0x69),          // emerald-600
+            warn: Color32::from_rgb(0xd9, 0x77, 0x06),        // amber-600
+            danger: Color32::from_rgb(0xe1, 0x1d, 0x48),      // rose-600
         }
     }
 }

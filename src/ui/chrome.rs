@@ -235,23 +235,122 @@ impl App {
 
     pub fn toast_overlay(&mut self, ctx: &egui::Context) {
         let pal = self.pal;
-        if let Some((text, at)) = self.toast.clone() {
-            if self.now - at > 3.2 {
-                self.toast = None;
-                return;
-            }
-            egui::Area::new(egui::Id::new("toast"))
-                .anchor(egui::Align2::RIGHT_BOTTOM, Vec2::new(-18.0, -40.0))
-                .show(ctx, |ui| {
-                    egui::Frame::none()
-                        .fill(pal.card2)
-                        .rounding(Rounding::same(8.0))
-                        .stroke(Stroke::new(1.0_f32, pal.border))
-                        .inner_margin(egui::Margin::symmetric(14.0, 8.0))
+        let now = self.now;
+        let ttl = 4.0_f64;
+        self.toasts.retain(|t| now - t.created_at <= ttl);
+        if self.toasts.is_empty() {
+            self.toast = None;
+            return;
+        }
+
+        let mut dismiss_idx: Option<usize> = None;
+        egui::Area::new(egui::Id::new("toastr_stack"))
+            .anchor(egui::Align2::RIGHT_TOP, Vec2::new(-18.0, theme::BAR_H + 12.0))
+            .order(egui::Order::Foreground)
+            .show(ctx, |ui| {
+                ui.set_width(340.0);
+                for (idx, item) in self.toasts.iter().enumerate().rev() {
+                    let elapsed = (now - item.created_at).clamp(0.0, ttl);
+                    let remaining = (1.0 - (elapsed / ttl) as f32).clamp(0.0, 1.0);
+                    let (accent, icon, bg_tint) = match item.kind {
+                        crate::app::ToastKind::Success => (
+                            egui::Color32::from_rgb(0x10, 0xb9, 0x81), // Tailwind emerald-500
+                            "✓",
+                            if self.light {
+                                egui::Color32::from_rgb(0xec, 0xfd, 0xf5)
+                            } else {
+                                egui::Color32::from_rgb(0x0c, 0x26, 0x1e)
+                            },
+                        ),
+                        crate::app::ToastKind::Info => (
+                            egui::Color32::from_rgb(0x38, 0xbd, 0xf8), // Tailwind sky-400
+                            "ℹ",
+                            if self.light {
+                                egui::Color32::from_rgb(0xf0, 0xf9, 0xff)
+                            } else {
+                                egui::Color32::from_rgb(0x0f, 0x21, 0x33)
+                            },
+                        ),
+                        crate::app::ToastKind::Warning => (
+                            egui::Color32::from_rgb(0xf5, 0x9e, 0x0b), // Tailwind amber-500
+                            "⚠",
+                            if self.light {
+                                egui::Color32::from_rgb(0xff, 0xfb, 0xeb)
+                            } else {
+                                egui::Color32::from_rgb(0x2a, 0x1f, 0x0d)
+                            },
+                        ),
+                        crate::app::ToastKind::Error => (
+                            egui::Color32::from_rgb(0xf4, 0x3f, 0x5e), // Tailwind rose-500
+                            "✕",
+                            if self.light {
+                                egui::Color32::from_rgb(0xff, 0xf1, 0xf2)
+                            } else {
+                                egui::Color32::from_rgb(0x2d, 0x11, 0x18)
+                            },
+                        ),
+                    };
+
+                    let resp = egui::Frame::none()
+                        .fill(bg_tint)
+                        .rounding(Rounding::same(10.0))
+                        .stroke(Stroke::new(1.2_f32, accent.gamma_multiply(0.75)))
+                        .shadow(egui::epaint::Shadow {
+                            offset: Vec2::new(0.0, 4.0),
+                            blur: 14.0,
+                            spread: 0.0,
+                            color: egui::Color32::from_black_alpha(70),
+                        })
+                        .inner_margin(egui::Margin::symmetric(12.0, 9.0))
                         .show(ui, |ui| {
-                            ui.label(RichText::new(text).size(13.5).color(pal.text));
-                        });
-                });
+                            ui.set_width(316.0);
+                            ui.horizontal(|ui| {
+                                ui.label(RichText::new(icon).size(15.0).strong().color(accent));
+                                ui.add_space(4.0);
+                                ui.vertical(|ui| {
+                                    ui.label(
+                                        RichText::new(item.title.as_str())
+                                            .size(12.5)
+                                            .strong()
+                                            .color(accent),
+                                    );
+                                    ui.label(
+                                        RichText::new(item.text.as_str())
+                                            .size(13.0)
+                                            .color(pal.text),
+                                    );
+                                });
+                            });
+                            ui.add_space(5.0);
+                            let (bar_rect, _) = ui.allocate_exact_size(
+                                Vec2::new(ui.available_width(), 3.0),
+                                Sense::hover(),
+                            );
+                            ui.painter().rect_filled(
+                                bar_rect,
+                                Rounding::same(2.0),
+                                accent.gamma_multiply(0.22),
+                            );
+                            let fill_rect = egui::Rect::from_min_size(
+                                bar_rect.min,
+                                Vec2::new(bar_rect.width() * remaining, bar_rect.height()),
+                            );
+                            ui.painter()
+                                .rect_filled(fill_rect, Rounding::same(2.0), accent);
+                        })
+                        .response;
+
+                    if resp.interact(Sense::click()).clicked() {
+                        dismiss_idx = Some(idx);
+                    }
+                    ui.add_space(8.0);
+                }
+            });
+
+        if let Some(i) = dismiss_idx {
+            if i < self.toasts.len() {
+                self.toasts.remove(i);
+            }
         }
     }
 }

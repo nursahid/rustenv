@@ -1,0 +1,6 @@
+/target
+/frontend/node_modules
+
+*.db
+*.db-shm
+*.db-wal

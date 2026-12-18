@@ -424,12 +424,12 @@ pub fn group_header(
 ) -> egui::Response {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
-    let chev = if open { "v" } else { ">" };
+    let chev = if open { "\u{f078}" } else { "\u{f054}" };
     ui.painter().text(
-        rect.min + Vec2::new(3.0, 13.0),
+        rect.min + Vec2::new(4.0, 13.0),
         Align2::LEFT_CENTER,
         chev,
-        FontId::proportional(11.0),
+        FontId::new(10.0, egui::FontFamily::Name("fa-solid".into())),
         pal.muted,
     );
     ui.painter().text(

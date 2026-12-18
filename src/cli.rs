@@ -15,6 +15,7 @@ pub struct CliArgs {
     pub start_run: Option<String>,
     pub start_active: Option<Vec<String>>,
     pub start_newgroup: bool,
+    pub start_in_tray: bool,
     pub start_svc: Option<String>,
     pub start_gui: Option<String>,
     pub unknown: Vec<String>,
@@ -83,6 +84,9 @@ impl CliArgs {
                 i += 2;
             } else if a == "--newgroup" {
                 out.start_newgroup = true;
+                i += 1;
+            } else if a == "--tray" {
+                out.start_in_tray = true;
                 i += 1;
             } else if a == "--gui" && i + 1 < args.len() {
                 out.start_gui = Some(args[i + 1].trim().to_lowercase());

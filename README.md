@@ -33,6 +33,11 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 ### AI Chat Lokal
 ![Halaman AI Chat RustEnv](capture/06-ai-chat.png)
 
+### System Tray & Quick Menu
+![System Tray RustEnv](capture/07-system-tray.png)
+
+> Saat **Auto-start** diaktifkan di halaman *Settings*, RustEnv otomatis berjalan di latar belakang pada **System Tray** taskbar saat login Windows (`--tray`). Klik ikon RustEnv di System Tray untuk membuka popup menu cepat (**Default Server / Start All**, **Stop All Services**, toggle cepat layanan utama seperti Nginx, PHP, MySQL, MariaDB, PostgreSQL, Redis, Ollama, llama.cpp, dan Rust, serta **Show Main Window** dan **Exit**).
+
 ---
 
 ## Fitur Utama
@@ -46,9 +51,11 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
   - **Other**: Git, AI Chat
 - **Home & Startup Groups**: Ringkasan informasi sistem Windows (versi OS, CPU, jumlah core, RAM, uptime) serta grup startup siap pakai (*Web stack*, *Data & cache*, *Local AI*) yang bisa dibuat, diubah, dan dijalankan sekaligus.
 - **Console**: Tab *Services* dan *Running* yang terkelompok sesuai sidebar, dilengkapi pemeriksaan port aktif.
-- **Sites**: Pengelolaan daftar situs lokal beserta domain dan folder root.
-- **AI Chat Lokal**: Antarmuka chat untuk server model lokal yang kompatibel dengan API OpenAI (`POST /v1/chat/completions`) menggunakan soket TCP standar Rust tanpa crate HTTP tambahan.
-- **Database Admin (`rustadmin`)**: Halaman antarmuka manajemen MySQL, MariaDB, dan PostgreSQL (skema, editor SQL, tabel hasil berhalaman, dan ekspor CSV).
+- **Sites (Add / Edit + Framework & Auto-SSL)**: Pengelolaan daftar situs lokal beserta domain, folder root (dengan **Browse Explorer** native), pemilihan Web Server yang sedang aktif, instalasi otomatis framework (**Laravel PHP**, **Laravel Rust**, **CodeIgniter 4**), serta aktivasi **Auto-SSL** dan fallback port otomatis jika port `443` sedang terpakai.
+- **AI Chat Lokal (SSE Streaming)**: Antarmuka chat untuk server model lokal (`llama.cpp` / `Ollama`) dengan token streaming real-time, indikator *Thinking...*, metrik kecepatan token (`tk/s`), dan auto-download model ringan `qwen2.5-0.5b-instruct-q4_k_m.gguf`.
+- **Database Management (`sql-web` & `rustadmin`)**: Integrasi **sql-web** (Axum + React + SQLx) yang ter-build otomatis dan membuka jendela aplikasi mandiri untuk mengelola MySQL, MariaDB, PostgreSQL, dan SQLite.
+- **UI Modern & Notifikasi Toastr**: Desain berbasis palet **Tailwind CSS**, ikon **FontAwesome 6 Solid** ter-embed, dan notifikasi **Toastr** bertumpuk untuk setiap aksi.
+- **System Tray & Auto-Start Windows**: Ikon persisten di System Tray taskbar lengkap dengan popup kontrol cepat layanan dan pendaftaran otomatis saat login Windows.
 - **Tools Workbench**: 7 utilitas pemrosesan teks offline tanpa jaringan:
   1. Value Decoder (Base64, percent-encoding, hex)
   2. HTML Extractor (komentar, tag, atribut)
@@ -147,6 +154,7 @@ Binary `rustenv` mendukung beberapa flag untuk membuka halaman tertentu atau men
 | `--svc <id>` | Membuka halaman detail layanan tertentu (contoh: `--svc n8n`) |
 | `--activate <id>` | Mengaktifkan layanan sebelum menangkap layar |
 | `--gui <id>` | Membuka halaman layanan dengan dialog langkah instalasi aktif |
+| `--tray` | Menjalankan aplikasi langsung tersembunyi ke System Tray taskbar |
 | `--screenshot <file.png>` | Merender satu frame ke file PNG, mencetak dimensi layout, lalu keluar |
 
 ---

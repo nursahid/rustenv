@@ -329,5 +329,53 @@ impl App {
                 self.start_service(idx);
             }
         }
+
+        // 7. Poll sql-web background build (assets/sources/sql-web).
+        if let Some(res) = self.sqlweb.poll_build() {
+            match res {
+                Ok(exe) => {
+                    self.add_app_log(
+                        LogLevel::Info,
+                        &format!("Built sql-web database manager at {}", exe.display()),
+                    );
+                    self.toast("sql-web ready — click Launch sql-web");
+                }
+                Err(err) => {
+                    self.add_app_log(LogLevel::Error, &err);
+                    self.toast("sql-web build failed (see Log)");
+                }
+            }
+        }
+
+        // 8. Poll background site framework scaffolding (Laravel PHP / Laravel Rust / CodeIgniter 4).
+        if let Some(rx) = self.scaffold_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(msg)) => {
+                    self.add_app_log(LogLevel::Info, &msg);
+                    self.toast(&msg);
+                }
+                Ok(Err(err)) => {
+                    self.add_app_log(LogLevel::Error, &format!("Framework install failed: {}", err));
+                    self.toast("Framework install failed (see Log)");
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.scaffold_rx = Some(rx);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+            }
+        }
+
+        // 9. Poll native Explorer folder browse dialog result.
+        if let Some(rx) = self.browse_rx.take() {
+            match rx.try_recv() {
+                Ok(Some(folder)) => {
+                    self.site_draft.root = folder;
+                }
+                Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.browse_rx = Some(rx);
+                }
+            }
+        }
     }
 }

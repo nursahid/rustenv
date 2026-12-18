@@ -151,6 +151,7 @@ impl App {
             }
             let _ = std::fs::write(p, self.serialize_settings());
         }
+        crate::infra::tray::sync_windows_autostart(self.setup_autostart);
     }
 
     pub fn apply_settings_text(&mut self, text: &str) {

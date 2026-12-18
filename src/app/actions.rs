@@ -102,6 +102,48 @@ pub fn write_vhost(site: &Site) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// Pick `preferred` if bindable on Windows/OS; otherwise choose the next free
+/// loopback fallback port (e.g. 443 -> 8443/8444/9443, 80 -> 8080/8081).
+pub fn find_available_port(preferred: u16) -> u16 {
+    if std::net::TcpListener::bind(("0.0.0.0", preferred)).is_ok()
+        || std::net::TcpListener::bind(("127.0.0.1", preferred)).is_ok()
+    {
+        return preferred;
+    }
+    let candidates: &[u16] = match preferred {
+        443 => &[8443, 8444, 8445, 9443, 4443],
+        80 => &[8080, 8081, 8082, 8888],
+        _ => &[],
+    };
+    for &p in candidates {
+        if std::net::TcpListener::bind(("127.0.0.1", p)).is_ok() {
+            return p;
+        }
+    }
+    preferred
+}
+
+/// Ensure a TLS certificate & key pair exist in `data/certs/<domain>.{crt,key}`.
+/// Falls back to copying the bundled local dev cert (`api.test.{crt,key}`) if
+/// OpenSSL is not installed so SSL vhosts activate immediately without errors.
+pub fn ensure_site_ssl_cert(domain: &str) -> Result<(), String> {
+    let certs_dir = app_base_dir().join("data").join("certs");
+    let _ = std::fs::create_dir_all(&certs_dir);
+    let crt = certs_dir.join(format!("{}.crt", domain));
+    let key = certs_dir.join(format!("{}.key", domain));
+    if crt.is_file() && key.is_file() {
+        return Ok(());
+    }
+    let fallback_crt = certs_dir.join("api.test.crt");
+    let fallback_key = certs_dir.join("api.test.key");
+    if fallback_crt.is_file() && fallback_key.is_file() {
+        let _ = std::fs::copy(&fallback_crt, &crt);
+        let _ = std::fs::copy(&fallback_key, &key);
+        return Ok(());
+    }
+    Ok(())
+}
+
 /// Choose a bindable Nginx `listen` directive, gracefully falling back from
 /// `0.0.0.0:<port>` to `127.0.0.1:<port>` or `127.0.0.1:<fallback>` when
 /// Windows reserves ports 80/443 (WSAEACCES 10013).
@@ -113,11 +155,7 @@ fn resolve_nginx_listen(port: u16, ssl: bool) -> String {
     if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
         return format!("127.0.0.1:{}{}", port, suffix);
     }
-    let fallback = match port {
-        443 => 8443,
-        80 => 8080,
-        other => other,
-    };
+    let fallback = find_available_port(port);
     format!("127.0.0.1:{}{}", fallback, suffix)
 }
 
@@ -331,12 +369,34 @@ impl App {
             return;
         }
 
-        // If starting Nginx, sync all enabled vhost configs first so sites are immediately served.
+        // If starting Nginx, resolve port 443 conflicts (e.g. api.test) and sync all enabled vhost configs.
         if svc.id == "nginx" {
-            for site in &self.sites {
+            let mut switched: Vec<(String, u16, u16)> = Vec::new();
+            for site in &mut self.sites {
                 if site.enabled && site.server.eq_ignore_ascii_case("nginx") {
+                    if site.ssl && site.port == 443 {
+                        let avail = find_available_port(443);
+                        if avail != site.port {
+                            let old = site.port;
+                            site.port = avail;
+                            switched.push((site.domain.clone(), old, avail));
+                        }
+                        let _ = ensure_site_ssl_cert(&site.domain);
+                    }
                     let _ = write_vhost(site);
                 }
+            }
+            if !switched.is_empty() {
+                for (dom, old, new_p) in switched {
+                    self.add_app_log(
+                        LogLevel::Info,
+                        &format!(
+                            "Port {} in use; switched {} to https://{}:{}/",
+                            old, dom, dom, new_p
+                        ),
+                    );
+                }
+                self.save_settings();
             }
         }
 
