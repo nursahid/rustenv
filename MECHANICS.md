@@ -30,7 +30,7 @@ anyone clicking:
 | flag | what it does |
 | --- | --- |
 | `--screenshot <file>` | draws one frame, writes it to that PNG, prints the layout line, exits |
-| `--page <name>` | opens a page: `home`, `console`, `sites`, `tools`, `settings`, `chat`, `admin` |
+| `--page <name>` | opens a page: `home`, `console`, `sites`, `tools`, `settings` (or `setup`), `ports`, `cron`, `applog`, `chat`, `admin` |
 | `--svc <id>` | opens the page of one service (e.g. `--svc n8n`) |
 | `--activate <id>` | starts that service and lets the start animation finish before the shot |
 | `--gui <id>` | opens a service's page **with its install step showing** (ask #15) |
@@ -59,8 +59,7 @@ same picture twice.
 A 276 px column, top to bottom:
 
 * the product mark (gradient tile, "RustEnv", version);
-* the group list — **AI**, **Language & Runtime**, **Database**, **Servers**, **Search**, **Other** —
-  each a header with a count, then that group's services as rows;
+* the group list — **15 groups** (`Group::ALL` in `src/model.rs`: Web Server, Database Server, Language & Runtime, Cache & Message Queue, Search Engine, DNS Server, FTP Server, Email Server, Object Storage, Network Tunnel, Service Governance, Container Runtime, AI Coding, AI, Other) — each a header with a count, then that group's services as rows;
 * two rows that are menus, not services: **Tools** and **Settings**, Settings last.
 
 The service list scrolls inside a fixed height that subtracts a **124 px** reserve, which is the room
@@ -87,36 +86,24 @@ because none is downloaded (section 7).
 
 ## 6. Ports
 
-A service's card names its port, and the panel probes exactly that one. Ports named in the original —
-MySQL **3306**, Postgres **5432**, Redis **6379**, Ollama **11434**, mailpit **1025/8025** — are used
-as they are. Several are this rebuild's estimates and marked so in `mechanics.json`: n8n **5678**,
-OpenClaw **18789**, Flutter **8181**, llama.cpp **8080**. Where a port would be meaningless the record
-uses **0** on purpose, so the card reads "no port" instead of inventing a number: Hermes, Gradle and
-Git are like that.
+A service's card names its port, and every non-zero port in `default_services()` is **unique** (enforced by unit test `all_nonzero_service_ports_are_unique`). Ports: Nginx **80**, Apache **8081**, Caddy **8082**, FrankenPHP **8083**, PHP **9001**, MinIO **9000**, MySQL **3306**, MariaDB **3307**, PostgreSQL **5432**, Redis **6379**, Ollama **11434**, llama.cpp **8080**, n8n **5678**, OpenClaw **18789**, Flutter **8181**, MailPit **1025**. Toolchains without a fixed server port (Node, Python, Go, Java, Rust, Ruby, Deno, Bun, .NET, Gradle, Git, Hermes) use **0** so the card reads "no port".
 
-## 7. "Running" is bookkeeping; a launcher is not a program
+## 7. Real process execution & honest binary states
 
-This is the honesty rule the whole rebuild hangs on. Pressing Start moves the service through
-`Stopped → Starting → Running`, which is the panel's own state and **not** evidence that a program is
-executing. So the panel counts four separate things (`src/bins.rs`):
+Pressing Start only launches a service when its real executable (`Service::exe`, e.g. `mysqld.exe`, `nginx.exe`, `php-cgi.exe`, `llama-server.exe`) exists in `<exe_dir>/data/<id>/bin/`. If the binary is missing, the panel refuses to fake a Running state and logs a clear warning. When present, `src/infra/process.rs` spawns the real child process, captures stdout/stderr to `data/<id>/logs/<id>.log`, tracks its real OS PID, and polls `try_wait()` so unexpected exits immediately return the service to `Stopped`.
 
 | state | meaning |
 | --- | --- |
-| `Ready` | the program file itself is in `data/<id>/bin/` |
-| `Launcher` | the folder and the panel's launcher are there, the program is not |
+| `Ready` | the real program file (`Service::exe`) is in `data/<id>/bin/` |
+| `Launcher` | the folder and `start-<id>.cmd` are there, the program is not |
 | `Missing` | neither |
 | `Page` | a page of the panel (AI Chat) that has no program at all |
 
-On the first start of each service the panel creates `data/<id>/bin/` and writes `start-<id>.cmd`
-there — `@echo off`, `chcp 65001`, then `"%~dp0<stem>.exe" %*` — only when it is missing, so a second
-run changes nothing. **Nothing is ever downloaded.** No engine binary is fetched or shipped, so on a
-fresh machine every service reads `Missing` or `Launcher`, and the panel says so.
+Launchers are created lazily on first start of a service (or all at once via **Tools → Prepare every bin folder**). **Nothing is ever downloaded.**
 
-## 8. Start and stop
+## 8. Start, stop, and Console
 
-Start takes about **550 ms** and Stop about **450 ms** of animation, so the card's progress is visible
-rather than a jump. A port probe of its own (about **50 ms**) is what tells the Console page's Running
-tab what to list.
+Start and Stop animate briefly (~550 ms / ~450 ms) around real process spawn/termination. Restart cleanly stops the process first (`restart_pending`) and starts it again once it reaches `Stopped`. The Console's **Running** tab shows services currently in `SvcState::Running`; loopback port probing runs on a background thread (`Act::Scan`) so the UI never blocks.
 
 ## 9. Home
 
@@ -138,21 +125,11 @@ group headings with a count each, so the Console reads like the sidebar and no c
 
 ## 11. Sites
 
-A list of local sites the person adds (name, host, root folder, the service that serves it), with the
-same card look and a dialog to add one. Nothing is written outside the folder the person types.
+A list of local sites (domain, root folder, port, web server, SSL). Adding or toggling a site writes/removes its virtual host `.conf` file under `data/<server>/vhost/<domain>.conf`. RustEnv never silently edits the OS `hosts` file without administrator rights; the UI states this explicitly.
 
 ## 12. AI Chat
 
-A chat page for a local model server: a green-tinted dark room, flat per-turn rows with a round face,
-a rounded composer and a status chip. Its design follows the `chat-currator` page the person pointed
-at — colours and geometry only, no CSS rule, selector or text copied.
-
-The call it makes is the OpenAI-compatible shape both local providers use: `POST
-/v1/chat/completions` with a model name, a messages array and `stream: false`, then the first
-choice's message content. It is written on plain sockets: connect timeout **1500 ms**, read timeout
-**90 000 ms**, temperature 0.7. Numbers: avatar 30 px, message text 15.5 px, message column 760 px,
-composer radius 26 px, send button 38 px; room `#0f1412`, panel `#161d1a`, accent `#22c55e`, send
-button `#166534`.
+A chat page for a local model server with a **Provider & Model selector** in the header and **full multi-turn conversation history** (`messages` array) sent via `POST /v1/chat/completions`. Chunked responses are decoded on raw bytes (`&[u8]`) so split multi-byte UTF-8 sequences never panic, HTTP non-2xx statuses are surfaced cleanly, `null` content never steals adjacent JSON keys, and UTF-16 surrogate pairs decode properly.
 
 ## 13. Admin (database pages)
 
@@ -166,9 +143,8 @@ the flow of the reference projects (`DataBaseManager`, `rs-postgres`), not a wor
 Six tabs. Language is English or Indonesian, and the choice is remembered. Settings live in
 `%APPDATA%\RustEnv\settings.ini` — plain `key=value` lines, written when something changes:
 
-* `lang`, `theme` (dark or light room), `title_color=0..5` (section 15);
-* the model folders the person picked (two), the startup groups (section 9), the chosen version per
-  service, and whether its "installed" flag is set.
+* `lang`, `light` (also reads `theme=light|dark`), `title_color=0..5`, `setup_root`, `proxy_host`, `proxy_port`, `autostart`, `chat_provider`, `chat_model`, `last_running`;
+* the model folders (`models_ollama`, `models_llamacpp`), startup groups (`group=`), sites (`site=`), cron jobs (`cron=`), and per-service chosen/marked versions (`svc_ver=`).
 
 About and Donate sit at the end; the two donation accounts are the person's own and are not read from
 anywhere.
@@ -192,9 +168,7 @@ examined.
 
 ## 16. Type, shapes and colour
 
-One UI face is embedded in the program: **IBM Plex Sans Regular**, 200 500 bytes, because the Open
-Sans the person asked for was not on this machine. Drop `assets/fonts/OpenSans-Regular.ttf` in and the
-build prefers it — the build script prints which file it used.
+One SIL OFL 1.1 UI face is bundled inside the repo at `assets/fonts/IBMPlexSans-Regular.ttf` (200 500 bytes). Drop `assets/fonts/OpenSans-Regular.ttf` in and `build.rs` prefers it. No external machine paths or proprietary Windows fonts (`segoeui.ttf`) are ever embedded.
 
 Sizes: 12.5 / 14 / 16 / 18 / 21 / 26 px for xs…2xl; spacing unit 4 px; radii 8 and 12 px; buttons 32 px;
 top bar 66 px; sidebar 276 px; 15 drawn icons. Scroll bars are a solid 11 px strip with a 30 px minimum
@@ -219,13 +193,13 @@ Every Tools card is drawn by one routine and every badge by one fixed-height chi
 tile height of 140 px so a row ends on one line. The page also offers seven helpers that only transform
 a string — no network, no program started, the same input always giving the same output:
 
-1. a value decoder (Base64, percent-coding, hex);
-2. an HTML extractor (comments, tags, attribute values);
-3. a URL list cleaner (deduplicate, sort, normalise);
-4. a host builder (`host:port` from pieces, with the default port left off);
-5. a digest (SHA-256 of text);
+1. a value decoder (Base64 encode/decode with strict padding checks, URL percent-encoding/decoding);
+2. an HTML extractor (comments, title & meta, attribute counts);
+3. a URL list cleaner (deduplicate, strip fragments & tracking params, extract hosts including IPv6);
+4. a host builder (subdomains / URLs under a base domain);
+5. a digest (SHA-256 of whole text or per line);
 6. a token reader (the three parts of a JWT);
-7. a secret scan (keys and tokens left in a snippet).
+7. a secret scan (keys, tokens and passwords with proportional masking).
 
 Four of them mirror the tools in the reference folder `awesome-rust-tools` / `hacks` the person
 pointed at — `b64d`, `html-comments`/`htmlattribs`, `comb`/`waybackurls`, `httprobe` — but only the

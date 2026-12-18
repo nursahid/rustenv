@@ -9,8 +9,6 @@
 
 Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis data, runtime bahasa pemrograman, hingga model AI lokal — dalam satu jendela. Dibangun ulang secara *clean-room* menggunakan **Rust** dan **egui / eframe** dengan dependensi minimal, terinspirasi dari FlyEnv.
 
-Masih tahap Beta belum diujicoba secara penuh sebagai web server
-
 **Pembuat Pertama:** Nur Sahid
 
 ---
@@ -78,38 +76,52 @@ Masih tahap Beta belum diujicoba secara penuh sebagai web server
 ```text
 rustenv/
 ├── README.md
+├── LICENSE                              # GNU GPL v3.0
+├── Cargo.toml                           # Konfigurasi paket Rust
+├── build.rs                             # Skrip build font OFL & ikon Windows
+├── RustEnv.iss                          # Skrip installer Inno Setup (Windows x64)
+├── MECHANICS.md                         # Dokumentasi detail cara kerja & desain
+├── assets/
+│   ├── brand/                           # Logo & ikon ter-embed (.png, .ico, .svg)
+│   └── fonts/                           # Font UI berlisensi OFL (IBMPlexSans-Regular.ttf)
+├── data/<id>/bin/                       # Folder biner & skrip launcher per layanan
 ├── docs/
 │   └── audit-refaktorisasi-rustenv.md   # Audit teknis dan rencana refaktorisasi
-└── app/
-    ├── Cargo.toml                       # Konfigurasi paket Rust
-    ├── build.rs                         # Skrip build ikon & font
-    ├── RustEnv.iss                      # Skrip installer Inno Setup (Windows x64)
-    ├── MECHANICS.md                     # Dokumentasi detail cara kerja & desain
-    ├── assets/brand/                    # Logo, ikon (.png, .ico, .svg)
-    ├── data/<id>/bin/                   # Folder biner & skrip launcher per layanan
-    ├── distribution/                    # Hasil build installer & catatan distribusi
-    └── src/
-        ├── main.rs                      # Entry point, state aplikasi, dan rendering UI
-        ├── model.rs                     # Model data layanan, palet warna, dan jadwal
-        ├── theme.rs                     # Token desain, tipografi, dan gaya tampilan
-        ├── brand.rs                     # Generator logo dan ikon RustEnv
-        ├── icons.rs                     # Ikon vektor bawaan
-        ├── bins.rs                      # Pemindai status biner (Ready/Launcher/Missing/Page)
-        ├── chat.rs                      # Klien chat OpenAI-compatible via TCP standar
-        ├── admin.rs                     # Antarmuka manajemen basis data
-        ├── workbench.rs                 # 7 utilitas teks di halaman Tools
-        └── localserve.rs                # Server HTTP loopback ringan internal
+└── src/
+    ├── main.rs                          # Entry point & tes integrasi (~220 baris)
+    ├── cli.rs                           # Parser argumen CLI
+    ├── model.rs                         # Katalog 47 layanan, port unik, CronSpec waktu lokal
+    ├── bins.rs                          # Pemindai status biner (Ready/Launcher/Missing/Page)
+    ├── brand.rs                         # Generator logo dan ikon RustEnv
+    ├── icons.rs                         # Ikon vektor bawaan
+    ├── theme.rs                         # Token desain, tipografi, dan palet warna
+    ├── chat.rs                          # Klien chat OpenAI-compatible (byte-safe dechunk, multi-turn)
+    ├── admin.rs                         # Antarmuka manajemen basis data (MySQL/MariaDB/PostgreSQL)
+    ├── workbench.rs                     # 7 utilitas teks offline di halaman Tools
+    ├── localserve.rs                    # Server HTTP loopback dengan aset ter-embed
+    ├── app/
+    │   ├── mod.rs                       # State App, caching TTL, dan smart repaint
+    │   ├── actions.rs                   # Eksekusi aksi UI, penulisan config & vhost
+    │   ├── tick.rs                      # Polling proses nyata, Cron lokal, port scan, chat rx
+    │   └── settings.rs                  # Persistensi penuh ke settings.ini
+    ├── infra/
+    │   ├── process.rs                   # Manajer proses layanan nyata (PID asli & log file)
+    │   ├── cron_runner.rs               # Eksekutor Cron di thread latar belakang
+    │   └── os_open.rs                   # Pembuka browser/folder aman tanpa cmd.exe parsing
+    └── ui/
+        ├── widgets.rs                   # Komponen UI reusable
+        ├── chrome.rs                    # Top bar, sidebar, toast overlay
+        ├── dialogs.rs                   # Dialog Startup Group, Install Step, Add Site, Cron, Picker
+        └── pages/                       # 11 halaman UI terpisah (home, console, service, dll.)
 ```
 
 ---
 
 ## Cara Membangun dan Menjalankan
 
-Pastikan toolchain Rust (`cargo` dan `rustc`) sudah terpasang. Semua perintah dijalankan dari folder `app/`:
+Pastikan toolchain Rust (`cargo` dan `rustc`) sudah terpasang. Semua perintah dijalankan dari folder root proyek:
 
 ```powershell
-cd app
-
 # Build versi debug
 cargo build
 
@@ -119,8 +131,11 @@ cargo run
 # Build versi rilis
 cargo build --release
 
-# Jalankan unit test
+# Jalankan seluruh unit test
 cargo test
+
+# Periksa kualitas kode (wajib 0 peringatan)
+cargo clippy --all-targets -- -D warnings
 ```
 
 ### Opsi Baris Perintah (CLI)
@@ -154,7 +169,7 @@ Hasil installer akan ditulis ke `app/distribution/RustEnv-Setup-0.1.0.exe`.
 ## Catatan Status Proyek
 
 - **Tidak ada pengunduhan biner otomatis**: RustEnv tidak mengunduh maupun menyertakan biner layanan (seperti `nginx`, `php`, `mysqld`, dll.). Panel membedakan status secara jujur antara `Ready` (biner tersedia di `data/<id>/bin/`), `Launcher` (hanya skrip `start-<id>.cmd`), `Missing`, dan `Page`.
-- Untuk penjelasan arsitektur dan batasan secara lengkap, lihat [MECHANICS.md](MECHANICS.md).
+- Untuk penjelasan arsitektur dan batasan secara lengkap, lihat [app/MECHANICS.md](app/MECHANICS.md).
 - Untuk temuan audit kode dan rencana pengembangan lanjutan, lihat [docs/audit-refaktorisasi-rustenv.md](docs/audit-refaktorisasi-rustenv.md).
 
 ---

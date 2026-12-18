@@ -107,7 +107,7 @@ pub fn run(tool: usize, mode: usize, input: &str) -> String {
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 pub fn b64_encode(data: &[u8]) -> String {
-    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for chunk in data.chunks(3) {
         let b0 = chunk[0] as u32;
         let b1 = *chunk.get(1).unwrap_or(&0) as u32;
@@ -133,22 +133,43 @@ pub fn b64_decode(text: &str) -> Result<Vec<u8>, String> {
     let mut acc: u32 = 0;
     let mut bits = 0;
     let mut out: Vec<u8> = Vec::new();
+    let mut seen_pad = 0usize;
+    let mut data_chars = 0usize;
     for ch in text.chars() {
+        if matches!(ch, ' ' | '\n' | '\r' | '\t') {
+            continue;
+        }
+        if ch == '=' {
+            seen_pad += 1;
+            if seen_pad > 2 {
+                return Err("too many '=' padding characters".to_string());
+            }
+            continue;
+        }
+        if seen_pad > 0 {
+            return Err("'=' padding is only allowed at the end".to_string());
+        }
         let v = match ch {
             'A'..='Z' => ch as u32 - 'A' as u32,
             'a'..='z' => ch as u32 - 'a' as u32 + 26,
             '0'..='9' => ch as u32 - '0' as u32 + 52,
             '+' | '-' => 62,
             '/' | '_' => 63,
-            '=' | ' ' | '\n' | '\r' | '\t' => continue,
             _ => return Err(format!("'{}' is not a base64 character", ch)),
         };
+        data_chars += 1;
         acc = (acc << 6) | v;
         bits += 6;
         if bits >= 8 {
             bits -= 8;
             out.push((acc >> bits) as u8);
         }
+    }
+    if data_chars % 4 == 1 {
+        return Err("incomplete base64 length".to_string());
+    }
+    if seen_pad > 0 && !(data_chars + seen_pad).is_multiple_of(4) {
+        return Err("invalid base64 padding".to_string());
     }
     Ok(out)
 }
@@ -427,7 +448,7 @@ pub fn url_clean(input: &str) -> String {
         } else {
             format!("{}?{}", base, kept.join("&"))
         };
-        if !seen.iter().any(|s| *s == cleaned) {
+        if !seen.contains(&cleaned) {
             seen.push(cleaned);
         }
     }
@@ -448,13 +469,16 @@ pub fn url_hosts(input: &str) -> String {
         let Some((_, rest)) = line.trim().split_once("://") else {
             continue;
         };
-        let host = rest
-            .split(['/', '?', '#'])
-            .next()
-            .unwrap_or("")
-            .to_string();
-        let host = host.split('@').next_back().unwrap_or("").to_string();
-        let host = host.split(':').next().unwrap_or("").to_ascii_lowercase();
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        let hostport = authority.split('@').next_back().unwrap_or("");
+        let host = if let Some(after) = hostport.strip_prefix('[') {
+            match after.find(']') {
+                Some(end) => format!("[{}]", &after[..end]).to_ascii_lowercase(),
+                None => String::new(),
+            }
+        } else {
+            hostport.split(':').next().unwrap_or("").to_ascii_lowercase()
+        };
         if !host.is_empty() && !hosts.contains(&host) {
             hosts.push(host);
         }
@@ -690,10 +714,20 @@ fn entropy(s: &str) -> f32 {
 }
 
 fn mask(word: &str) -> String {
-    let head: String = word.chars().take(4).collect();
-    let tail: String = {
-        let rev: Vec<char> = word.chars().rev().take(2).collect();
-        rev.into_iter().rev().collect()
+    let chars: Vec<char> = word.chars().collect();
+    let len = chars.len();
+    if len <= 4 {
+        return "…".to_string();
+    }
+    // Reveal at most 25% of the secret (capped at 4 head + 2 tail).
+    let budget = (len / 4).max(2);
+    let head_n = (budget.div_ceil(2)).min(4);
+    let tail_n = (budget - head_n).min(2);
+    let head: String = chars[..head_n].iter().collect();
+    let tail: String = if tail_n > 0 {
+        chars[len - tail_n..].iter().collect()
+    } else {
+        String::new()
     };
     format!("{}…{}", head, tail)
 }
@@ -763,9 +797,10 @@ pub fn scan_secrets(input: &str) -> String {
             }
         }
         for kw in WORDS {
-            if lower.contains(kw) {
-                if let Some(pos) = line.find('=').or_else(|| line.find(':')) {
-                    let val = line[pos + 1..]
+            if let Some(kw_pos) = lower.find(kw) {
+                let after = &line[kw_pos + kw.len()..];
+                if let Some(pos) = after.find('=').or_else(|| after.find(':')) {
+                    let val = after[pos + 1..]
                         .trim()
                         .trim_matches('"')
                         .trim_matches('\'')
@@ -821,6 +856,8 @@ mod tests {
         assert_eq!(b64_encode(b"hello"), "aGVsbG8=");
         assert_eq!(b64_decode("aGVsbG8=").unwrap(), b"hello");
         assert_eq!(b64_decode("aGVs bG8").unwrap(), b"hello");
+        assert!(b64_decode("aG=VsbG8=").is_err());
+        assert!(b64_decode("a").is_err());
     }
 
     #[test]
@@ -834,14 +871,18 @@ mod tests {
         let cleaned = url_clean("https://a.test/x?utm_source=y&id=3#top\nhttps://a.test/x?id=3\n");
         assert!(cleaned.starts_with("https://a.test/x?id=3"));
         assert!(cleaned.contains("1 unique URL"));
-        assert!(url_hosts("https://a.test/x\nhttp://b.test:8080/y").contains("b.test"));
+        let hosts = url_hosts("https://a.test/x\nhttp://b.test:8080/y\nhttp://[::1]:8080/z");
+        assert!(hosts.contains("b.test"));
+        assert!(hosts.contains("[::1]"));
     }
 
     #[test]
     fn hostnames_follow_the_domain() {
         let out = hosts_build("shop.test\napi\nwww\n@\n", false);
-        assert!(out.contains("api.shop.test"));
-        assert!(out.contains("shop.test\n") || out.contains("shop.test"));
+        let lines: Vec<&str> = out.lines().collect();
+        assert!(lines.contains(&"api.shop.test"));
+        assert!(lines.contains(&"www.shop.test"));
+        assert!(lines.contains(&"shop.test"));
     }
 
     #[test]
@@ -857,6 +898,10 @@ mod tests {
         let out = scan_secrets("key = sk-abcdefghijklmnop\nnothing here\n");
         assert!(out.contains("finding"));
         assert!(out.contains("line   1"));
+        assert_eq!(mask("12345678"), "1…8");
+        let after_kw = scan_secrets("env=prod password=supersecretvalue");
+        assert!(after_kw.contains("a value beside \"password\""));
+        assert!(!after_kw.contains("prod"));
     }
 
     #[test]

@@ -42,14 +42,6 @@ impl Dialect {
         }
     }
 
-    pub fn port(self) -> u16 {
-        match self {
-            Dialect::MySql => 3306,
-            Dialect::MariaDb => 3307,
-            Dialect::Postgres => 5432,
-        }
-    }
-
     pub fn user(self) -> &'static str {
         match self {
             Dialect::Postgres => "postgres",
@@ -131,6 +123,7 @@ pub struct Store {
     pub dialect: Dialect,
     pub relations: Vec<Relation>,
     pub snapshots: Vec<Snapshot>,
+    next_snap_id: usize,
 }
 
 impl Store {
@@ -143,6 +136,7 @@ impl Store {
             dialect,
             relations,
             snapshots: Vec::new(),
+            next_snap_id: 1,
         }
     }
 
@@ -158,10 +152,11 @@ impl Store {
         self.relations.iter().map(|r| r.rows.len()).sum()
     }
 
-    /// Take a snapshot of every relation's rows. Named after its position, which
-    /// is what the console offers back as `rollback 1`, `rollback 2`…
+    /// Take a snapshot of every relation's rows. Uses a monotonic counter so
+    /// deleting an earlier snapshot never produces duplicate names.
     pub fn add_snapshot(&mut self) -> usize {
-        let n = self.snapshots.len() + 1;
+        let n = self.next_snap_id;
+        self.next_snap_id += 1;
         let total = self.total_rows();
         let body: Vec<(usize, Vec<Vec<String>>)> = self
             .relations
@@ -226,12 +221,12 @@ fn mysql_schema() -> Vec<Relation> {
                 col("created_at", "datetime", Key::Plain),
             ],
             rows: rows(&[
-                &["1", "nur@rustenv.test", "Nur Sahid", "owner", "2026-01-04 09:12:33"],
-                &["2", "ani@rustenv.test", "Ani Rahma", "admin", "2026-01-06 14:03:10"],
-                &["3", "budi@rustenv.test", "Budi Santoso", "editor", "2026-02-01 08:44:02"],
-                &["4", "citra@rustenv.test", "Citra Dewi", "editor", "2026-02-11 19:20:45"],
-                &["5", "dewi@rustenv.test", "Dewi Lestari", "guest", "2026-03-02 11:05:18"],
-                &["6", "eka@rustenv.test", "Eka Putra", "guest", "2026-03-19 16:51:07"],
+                &["1", "owner@example.test", "Sample Owner", "owner", "2026-01-04 09:12:33"],
+                &["2", "admin@example.test", "Sample Admin", "admin", "2026-01-06 14:03:10"],
+                &["3", "editor1@example.test", "Sample Editor A", "editor", "2026-02-01 08:44:02"],
+                &["4", "editor2@example.test", "Sample Editor B", "editor", "2026-02-11 19:20:45"],
+                &["5", "guest1@example.test", "Sample Guest A", "guest", "2026-03-02 11:05:18"],
+                &["6", "guest2@example.test", "Sample Guest B", "guest", "2026-03-19 16:51:07"],
             ]),
         },
         Relation {
@@ -284,10 +279,10 @@ fn mysql_schema() -> Vec<Relation> {
                 col("role", "varchar(20)", Key::Plain),
             ],
             rows: rows(&[
-                &["1", "nur@rustenv.test", "Nur Sahid", "owner"],
-                &["2", "ani@rustenv.test", "Ani Rahma", "admin"],
-                &["3", "budi@rustenv.test", "Budi Santoso", "editor"],
-                &["4", "citra@rustenv.test", "Citra Dewi", "editor"],
+                &["1", "owner@example.test", "Sample Owner", "owner"],
+                &["2", "admin@example.test", "Sample Admin", "admin"],
+                &["3", "editor1@example.test", "Sample Editor A", "editor"],
+                &["4", "editor2@example.test", "Sample Editor B", "editor"],
             ]),
         },
     ]
@@ -306,11 +301,11 @@ fn postgres_schema() -> Vec<Relation> {
                 col("created_at", "timestamp", Key::Plain),
             ],
             rows: rows(&[
-                &["1", "nur@rustenv.test", "owner", "2026-01-04 09:12:33"],
-                &["2", "ani@rustenv.test", "team", "2026-01-06 14:03:10"],
-                &["3", "budi@rustenv.test", "solo", "2026-02-01 08:44:02"],
-                &["4", "citra@rustenv.test", "solo", "2026-02-11 19:20:45"],
-                &["5", "eka@rustenv.test", "trial", "2026-03-19 16:51:07"],
+                &["1", "owner@example.test", "owner", "2026-01-04 09:12:33"],
+                &["2", "admin@example.test", "team", "2026-01-06 14:03:10"],
+                &["3", "editor1@example.test", "solo", "2026-02-01 08:44:02"],
+                &["4", "editor2@example.test", "solo", "2026-02-11 19:20:45"],
+                &["5", "guest2@example.test", "trial", "2026-03-19 16:51:07"],
             ]),
         },
         Relation {
@@ -383,10 +378,10 @@ pub struct Query {
 
 impl Query {
     pub fn page_count(&self, per_page: usize) -> usize {
-        if self.rows.is_empty() {
+        if self.rows.is_empty() || per_page == 0 {
             1
         } else {
-            (self.rows.len() + per_page - 1) / per_page
+            self.rows.len().div_ceil(per_page)
         }
     }
 
@@ -436,10 +431,14 @@ fn tokens(sql: &str) -> Vec<String> {
 }
 
 fn like(hay: &str, pat: &str) -> bool {
-    match (pat.strip_prefix('%'), pat.strip_suffix('%')) {
-        (Some(p), _) if !p.is_empty() => hay.ends_with(p),
-        (_, Some(p)) if !p.is_empty() => hay.starts_with(p),
-        _ => hay.contains(pat.trim_matches('%')),
+    let starts = pat.starts_with('%');
+    let ends = pat.ends_with('%');
+    let inner = pat.trim_matches('%');
+    match (starts, ends) {
+        (true, true) => hay.contains(inner),
+        (true, false) => hay.ends_with(inner),
+        (false, true) => hay.starts_with(inner),
+        (false, false) => hay == pat,
     }
 }
 
@@ -658,4 +657,37 @@ pub fn to_csv(q: &Query) -> String {
         out.push('\n');
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn like_supports_contains_prefix_suffix_and_exact() {
+        let store = Store::new(Dialect::MySql);
+        let q = run_select(&store, "select email from users where email like '%admin%'").unwrap();
+        assert_eq!(q.rows.len(), 1);
+        assert_eq!(q.rows[0][0], "admin@example.test");
+
+        let q2 = run_select(&store, "select email from users where email like 'owner%'").unwrap();
+        assert_eq!(q2.rows.len(), 1);
+
+        let q3 = run_select(&store, "select email from users where email like '%.test'").unwrap();
+        assert_eq!(q3.rows.len(), 6);
+
+        let q4 = run_select(&store, "select role from users where role like 'owner'").unwrap();
+        assert_eq!(q4.rows.len(), 1);
+    }
+
+    #[test]
+    fn snapshot_names_remain_unique_after_delete() {
+        let mut store = Store::new(Dialect::MySql);
+        assert_eq!(store.add_snapshot(), 1);
+        assert_eq!(store.add_snapshot(), 2);
+        assert_eq!(store.remove_snapshot(0), Some("snap-1".to_string()));
+        assert_eq!(store.add_snapshot(), 3);
+        let names: Vec<&str> = store.snapshots.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, vec!["snap-2", "snap-3"]);
+    }
 }

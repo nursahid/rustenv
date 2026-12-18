@@ -1,28 +1,41 @@
 // A very small web server, kept inside the app.
 //
-// It serves one page and the generated icon files on loopback only, so the
-// favicon that ships with the project has somewhere to live and the panel can
-// be looked at from a browser without starting anything else. It follows the
-// same shape as the small local helpers in the reference server project: a
-// listener on 127.0.0.1, one thread per connection, a request line read, a
-// short answer written, connection closed.
+// It serves one page and the embedded brand icon files on loopback only, so
+// the favicon that ships with the project has somewhere to live and the panel
+// can be looked at from a browser without starting anything else.
 
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 pub const DEFAULT_PORT: u16 = 7981;
+const MAX_CONCURRENT: usize = 32;
+
+pub const EMBED_FAVICON_ICO: &[u8] = include_bytes!("../assets/brand/favicon.ico");
+pub const EMBED_FAVICON_PNG: &[u8] = include_bytes!("../assets/brand/favicon.png");
+pub const EMBED_LOGO_PNG: &[u8] = include_bytes!("../assets/brand/logo.png");
+pub const EMBED_ICON_PNG: &[u8] = include_bytes!("../assets/brand/icon.png");
 
 /// Start serving in the background. Returns the address it listens on.
-pub fn start(port: u16, assets: std::path::PathBuf) -> Result<String, String> {
+pub fn start(port: u16) -> Result<String, String> {
     let listener = TcpListener::bind(("127.0.0.1", port))
         .map_err(|e| format!("port {} is not free ({})", port, e))?;
+    let active = Arc::new(AtomicUsize::new(0));
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             match stream {
                 Ok(sock) => {
-                    let dir = assets.clone();
+                    if active.load(Ordering::Relaxed) >= MAX_CONCURRENT {
+                        drop(sock);
+                        continue;
+                    }
+                    let counter = Arc::clone(&active);
+                    counter.fetch_add(1, Ordering::Relaxed);
                     std::thread::spawn(move || {
-                        let _ = answer(sock, &dir);
+                        let _ = answer(sock);
+                        counter.fetch_sub(1, Ordering::Relaxed);
                     });
                 }
                 Err(_) => break,
@@ -32,41 +45,47 @@ pub fn start(port: u16, assets: std::path::PathBuf) -> Result<String, String> {
     Ok(format!("http://127.0.0.1:{}", port))
 }
 
-fn answer(mut sock: TcpStream, assets: &std::path::Path) -> std::io::Result<()> {
-    let mut buf = [0u8; 2048];
-    let read = sock.read(&mut buf)?;
-    let request = String::from_utf8_lossy(&buf[..read]).to_string();
-    let path = request
-        .split_whitespace()
-        .nth(1)
+fn route(raw_path: &str) -> (&'static str, &'static str, Vec<u8>) {
+    let clean = raw_path
+        .split('?')
+        .next()
         .unwrap_or("/")
-        .trim_end_matches('/')
-        .to_string();
-
-    let (kind, body): (&str, Vec<u8>) = match path.as_str() {
-        "" => ("text/html; charset=utf-8", page().into_bytes()),
-        "/favicon.ico" => ("image/x-icon", file(assets, "favicon.ico")),
-        "/favicon.png" => ("image/png", file(assets, "favicon.png")),
-        "/logo.png" => ("image/png", file(assets, "logo.png")),
+        .trim_end_matches('/');
+    match clean {
+        "" => ("200 OK", "text/html; charset=utf-8", page().into_bytes()),
+        "/favicon.ico" => ("200 OK", "image/x-icon", EMBED_FAVICON_ICO.to_vec()),
+        "/favicon.png" => ("200 OK", "image/png", EMBED_FAVICON_PNG.to_vec()),
+        "/logo.png" => ("200 OK", "image/png", EMBED_LOGO_PNG.to_vec()),
         "/status" => (
+            "200 OK",
             "application/json",
             br#"{"app":"RustEnv","ok":true,"kind":"local dev environment"}"#.to_vec(),
         ),
-        _ => ("text/plain; charset=utf-8", b"not here".to_vec()),
-    };
+        _ => ("404 Not Found", "text/plain; charset=utf-8", b"not found".to_vec()),
+    }
+}
+
+fn answer(mut sock: TcpStream) -> std::io::Result<()> {
+    let _ = sock.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = sock.set_write_timeout(Some(Duration::from_secs(5)));
+    let mut buf = [0u8; 2048];
+    let read = sock.read(&mut buf)?;
+    if read == 0 {
+        return Ok(());
+    }
+    let request = String::from_utf8_lossy(&buf[..read]);
+    let raw_path = request.split_whitespace().nth(1).unwrap_or("/");
+    let (status, kind, body) = route(raw_path);
 
     write!(
         sock,
-        "HTTP/1.1 200 OK\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        status,
         kind,
         body.len()
     )?;
     sock.write_all(&body)?;
     sock.flush()
-}
-
-fn file(dir: &std::path::Path, name: &str) -> Vec<u8> {
-    std::fs::read(dir.join(name)).unwrap_or_default()
 }
 
 fn page() -> String {
@@ -89,4 +108,24 @@ fn page() -> String {
     html.push_str("<code>GET /status</code><code>GET /favicon.ico</code>");
     html.push_str("</div></body></html>");
     html
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unknown_path_returns_404_and_query_string_is_stripped() {
+        let (st, _, _) = route("/nope");
+        assert_eq!(st, "404 Not Found");
+
+        let (st2, kind2, body2) = route("/status?x=1");
+        assert_eq!(st2, "200 OK");
+        assert_eq!(kind2, "application/json");
+        assert!(!body2.is_empty());
+
+        let (st3, _, body3) = route("/favicon.ico");
+        assert_eq!(st3, "200 OK");
+        assert!(!body3.is_empty());
+    }
 }

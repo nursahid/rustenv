@@ -1,0 +1,333 @@
+// Frame tick: process health, transitions, pending_open, restart_pending,
+// background port scan, local-time Cron executor, and AI Chat responses.
+
+use crate::app::{App, LogLevel};
+use crate::bins;
+use crate::infra::installer::InstallEvent;
+use crate::model::{clock_now, local_utc_offset_secs, now_secs, split_time, CronSpec, SvcState};
+
+impl App {
+    pub fn tick(&mut self) {
+        let now = self.now;
+        let mut events: Vec<(LogLevel, String)> = Vec::new();
+        let mut started_now: Vec<usize> = Vec::new();
+        let mut restart_now: Vec<usize> = Vec::new();
+        let mut state_changed = false;
+
+        // 1. Poll real OS child processes for unexpected exits.
+        for (id, code) in self.procs.poll_exited() {
+            if let Some(s) = self.services.iter_mut().find(|s| s.id == id) {
+                if matches!(s.state, SvcState::Running | SvcState::Starting) {
+                    s.state = SvcState::Stopped;
+                    s.pid = 0;
+                    state_changed = true;
+                    let msg = format!(
+                        "{} process exited (code {})",
+                        s.name,
+                        code.map(|c| c.to_string())
+                            .unwrap_or_else(|| "signal".to_string())
+                    );
+                    s.log.push(format!("[{}] warn  {}", clock_now(), msg));
+                    events.push((LogLevel::Warn, msg));
+                }
+            }
+        }
+
+        // 2. Service state transitions.
+        for (idx, s) in self.services.iter_mut().enumerate() {
+            match s.state {
+                SvcState::Starting if now - s.since > 0.55 => {
+                    if self.procs.is_alive(&s.id) || s.pid > 0 {
+                        s.state = SvcState::Running;
+                        started_now.push(idx);
+                        state_changed = true;
+                        s.log.push(format!(
+                            "[{}] info  {} service running, pid: {}",
+                            clock_now(),
+                            s.name,
+                            s.pid
+                        ));
+                        events.push((
+                            LogLevel::Info,
+                            format!("{} service running, pid: {}", s.name, s.pid),
+                        ));
+                        if let Some(url) = s.gui_url() {
+                            s.log.push(format!(
+                                "[{}] info  Web UI address: {} (Open web UI above)",
+                                clock_now(),
+                                url
+                            ));
+                        }
+                    } else {
+                        s.state = SvcState::Stopped;
+                        s.pid = 0;
+                        state_changed = true;
+                    }
+                }
+                SvcState::Stopping if now - s.since > 0.45 => {
+                    s.state = SvcState::Stopped;
+                    s.pid = 0;
+                    state_changed = true;
+                    s.log.push(format!(
+                        "[{}] info  {} service stopped",
+                        clock_now(),
+                        s.name
+                    ));
+                    events.push((LogLevel::Info, format!("{} service stopped", s.name)));
+                    if s.restart_pending {
+                        s.restart_pending = false;
+                        restart_now.push(idx);
+                    }
+                }
+                _ => {}
+            }
+            if s.log.len() > 300 {
+                let drop = s.log.len() - 300;
+                s.log.drain(0..drop);
+            }
+        }
+
+        for (lvl, text) in events {
+            self.add_app_log(lvl, &text);
+        }
+
+        // LB-03: Process ALL services that finished starting in this frame.
+        for idx in started_now {
+            if self.pending_open == Some(idx) {
+                self.pending_open = None;
+                self.finish_open(idx);
+            }
+        }
+
+        // BL-09: Restart services that just reached Stopped.
+        for idx in restart_now {
+            self.start_service(idx);
+        }
+
+        if state_changed {
+            self.save_settings();
+        }
+
+        // 3. Poll background port scan (PF-03).
+        if let Some(rx) = self.port_scan_rx.take() {
+            match rx.try_recv() {
+                Ok(rows) => {
+                    self.port_rows = rows;
+                    self.ports_scanned = true;
+                    self.add_app_log(LogLevel::Info, "Listened ports scanned on loopback");
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.port_scan_rx = Some(rx);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.add_app_log(LogLevel::Error, "Port scan worker stopped unexpectedly");
+                }
+            }
+        }
+
+        // 4. Local-time Cron executor (BL-08 / Fase 3 #4).
+        let now_min = now_secs() / 60;
+        if now_min > self.last_cron_check_min {
+            self.last_cron_check_min = now_min;
+            let local_epoch = now_min * 60 + local_utc_offset_secs();
+            let (_, month, day, hour, minute, dow) = split_time(local_epoch);
+            let mut due: Vec<(String, String)> = Vec::new();
+            for job in &mut self.cron {
+                if !job.enabled || job.last_run_min == now_min {
+                    continue;
+                }
+                if let Ok(spec) = CronSpec::parse(&job.expr) {
+                    if spec.matches(minute, hour, day, month, dow) {
+                        job.last_run_min = now_min;
+                        due.push((job.name.clone(), job.command.clone()));
+                    }
+                }
+            }
+            for (name, cmd) in due {
+                self.add_app_log(LogLevel::Info, &format!("Cron running '{}': {}", name, cmd));
+                self.cron_runner.run(name, cmd);
+            }
+        }
+        for outcome in self.cron_runner.poll() {
+            match outcome.result {
+                Ok(out) => {
+                    if let Some(j) = self.cron.iter_mut().find(|j| j.name == outcome.job_name) {
+                        j.last_error = None;
+                    }
+                    self.add_app_log(
+                        LogLevel::Info,
+                        &format!("Cron '{}' succeeded: {}", outcome.job_name, out),
+                    );
+                }
+                Err(err) => {
+                    if let Some(j) = self.cron.iter_mut().find(|j| j.name == outcome.job_name) {
+                        j.last_error = Some(err.clone());
+                    }
+                    self.add_app_log(
+                        LogLevel::Error,
+                        &format!("Cron '{}' failed: {}", outcome.job_name, err),
+                    );
+                }
+            }
+        }
+
+        // 5. AI Chat streaming response channel (SSE tokens + stats + Disconnected error).
+        if let Some(rx) = self.chat_rx.take() {
+            let mut keep_rx = true;
+            loop {
+                match rx.try_recv() {
+                    Ok(crate::chat::ChatEvent::Token(tok)) => {
+                        if !self.chat_streaming_started {
+                            self.chat_streaming_started = true;
+                            self.chat.push_back((false, tok, None));
+                            while self.chat.len() > 200 {
+                                self.chat.pop_front();
+                            }
+                        } else if let Some(last) = self.chat.back_mut() {
+                            last.1.push_str(&tok);
+                        }
+                    }
+                    Ok(crate::chat::ChatEvent::Done {
+                        tokens,
+                        elapsed_secs,
+                    }) => {
+                        let tps = if elapsed_secs > 0.01 {
+                            tokens as f32 / elapsed_secs
+                        } else {
+                            0.0
+                        };
+                        let meta = format!(
+                            "{}  ·  {} tokens  ·  {:.1}s  ·  {:.1} tk/s",
+                            self.chat_model, tokens, elapsed_secs, tps
+                        );
+                        if self.chat_streaming_started {
+                            if let Some(last) = self.chat.back_mut() {
+                                last.2 = Some(meta);
+                            }
+                        } else {
+                            self.chat.push_back((
+                                false,
+                                "(empty response)".to_string(),
+                                Some(meta),
+                            ));
+                        }
+                        self.chat_busy = false;
+                        self.chat_streaming_started = false;
+                        keep_rx = false;
+                        self.add_app_log(LogLevel::Info, "The local model answered");
+                        break;
+                    }
+                    Ok(crate::chat::ChatEvent::Err(problem)) => {
+                        self.chat.push_back((
+                            false,
+                            format!("The model did not answer. {}", problem),
+                            None,
+                        ));
+                        self.chat_busy = false;
+                        self.chat_streaming_started = false;
+                        keep_rx = false;
+                        self.add_app_log(
+                            LogLevel::Error,
+                            &format!("Chat request failed: {}", problem),
+                        );
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => {
+                        break;
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        self.chat_busy = false;
+                        self.chat_streaming_started = false;
+                        keep_rx = false;
+                        self.chat.push_back((
+                            false,
+                            "Chat request ended unexpectedly (worker thread disconnected)."
+                                .to_string(),
+                            None,
+                        ));
+                        self.add_app_log(LogLevel::Error, "Chat worker thread disconnected");
+                        break;
+                    }
+                }
+            }
+            if keep_rx {
+                self.chat_rx = Some(rx);
+            }
+        }
+        // 6. Poll background binary installer & model downloader events.
+        let mut installed_any = false;
+        let mut auto_start_ids: Vec<String> = Vec::new();
+        for ev in self.installer.poll() {
+            match ev {
+                InstallEvent::Progress { svc_id, msg, pct } => {
+                    let is_byte_tick = msg.contains(" MB — ");
+                    self.install_status.insert(svc_id.clone(), (msg.clone(), pct));
+                    if !is_byte_tick {
+                        if let Some(s) = self.services.iter_mut().find(|s| s.id == svc_id) {
+                            s.log.push(format!("[{}] info  {}", clock_now(), msg));
+                        }
+                        self.add_app_log(LogLevel::Info, &msg);
+                    }
+                }
+                InstallEvent::Finished { svc_id, result } => {
+                    self.installing.remove(&svc_id);
+                    self.install_status.remove(&svc_id);
+                    match result {
+                        Ok(exe_path) => {
+                            installed_any = true;
+                            let mut svc_name = svc_id.clone();
+                            if let Some(s) = self.services.iter_mut().find(|s| s.id == svc_id) {
+                                svc_name = s.name.clone();
+                                if let Some(v) = s.versions.get_mut(s.current) {
+                                    v.installed = true;
+                                }
+                                bins::prepare_one(s);
+                                s.log.push(format!(
+                                    "[{}] info  Ready: {}",
+                                    clock_now(),
+                                    exe_path.display()
+                                ));
+                            }
+                            self.add_app_log(
+                                LogLevel::Info,
+                                &format!(
+                                    "Installed {} successfully ({})",
+                                    svc_name,
+                                    exe_path.display()
+                                ),
+                            );
+                            if self.auto_start_after_install.remove(&svc_id) {
+                                auto_start_ids.push(svc_id);
+                            } else {
+                                self.toast(&format!("{} installed and ready", svc_name));
+                            }
+                        }
+                        Err(err) => {
+                            self.auto_start_after_install.remove(&svc_id);
+                            let mut svc_name = svc_id.clone();
+                            if let Some(s) = self.services.iter_mut().find(|s| s.id == svc_id) {
+                                svc_name = s.name.clone();
+                                s.log.push(format!("[{}] error {}", clock_now(), err));
+                            }
+                            self.add_app_log(
+                                LogLevel::Error,
+                                &format!("Install {} failed: {}", svc_name, err),
+                            );
+                            self.toast(&format!("Install {} failed", svc_name));
+                        }
+                    }
+                }
+            }
+        }
+        if installed_any {
+            self.bin_states = bins::scan(&self.services);
+            self.bins_cached_at = self.now;
+            self.save_settings();
+        }
+        for id in auto_start_ids {
+            if let Some(idx) = self.services.iter().position(|s| s.id == id) {
+                self.start_service(idx);
+            }
+        }
+    }
+}

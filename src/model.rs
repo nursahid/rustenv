@@ -1,5 +1,30 @@
 use eframe::egui::Color32;
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+// ---------------------------------------------------------------------------
+// Base directory (exe-relative, never CWD-dependent — DL-04)
+// ---------------------------------------------------------------------------
+
+pub fn app_base_dir() -> PathBuf {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_else(|| PathBuf::from("."));
+
+    // When running from `target/debug` or `target/release` inside a Cargo
+    // workspace, always resolve to the workspace root where `data/` lives.
+    let mut probe = exe_dir.as_path();
+    for _ in 0..3 {
+        if let Some(parent) = probe.parent() {
+            if parent.join("Cargo.toml").is_file() && parent.join("data").is_dir() {
+                return parent.to_path_buf();
+            }
+            probe = parent;
+        }
+    }
+    exe_dir
+}
 
 // ---------------------------------------------------------------------------
 // Palette
@@ -144,7 +169,7 @@ impl Group {
 // Services
 // ---------------------------------------------------------------------------
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SvcState {
     Stopped,
     Starting,
@@ -180,9 +205,14 @@ pub struct Service {
     pub glyph: String,
     pub accent: Color32,
     pub port: u16,
+    /// Actual executable file name for this service on the current OS (BL-03).
+    pub exe: String,
     pub versions: Vec<Version>,
     pub current: usize,
     pub state: SvcState,
+    /// True when the user asked to restart this service; once it reaches
+    /// Stopped, tick() will automatically start it again (BL-09).
+    pub restart_pending: bool,
     pub since: f64,
     pub pid: u32,
     pub log: Vec<String>,
@@ -195,7 +225,7 @@ pub struct Service {
     pub link: SvcLink,
 }
 
-/// A downloadable model file for an AI service.
+/// A model entry for an AI service.
 #[derive(Clone)]
 pub struct Model {
     pub name: String,
@@ -220,36 +250,35 @@ impl Model {
     }
 }
 
-fn mdl(name: &str, size: &str, quant: &str, note: &str, installed: bool) -> Model {
+fn mdl(name: &str, size: &str, quant: &str, note: &str) -> Model {
     Model {
         name: name.to_string(),
         size: size.to_string(),
         quant: quant.to_string(),
         note: note.to_string(),
-        installed,
-        progress: if installed { 1.0 } else { 0.0 },
+        installed: false,
+        progress: 0.0,
         pulling: false,
     }
 }
 
 fn models_for(id: &str) -> Vec<Model> {
     match id {
-        // pulled by name through the service's own registry
         "ollama" => vec![
-            mdl("llama3.2:3b", "2.0 GB", "Q4_K_M", "small general model, quick on a laptop", true),
-            mdl("qwen2.5:7b", "4.7 GB", "Q4_K_M", "solid multilingual chat", true),
-            mdl("mistral:7b", "4.1 GB", "Q4_0", "fast, good for short answers", false),
-            mdl("gemma2:9b", "5.4 GB", "Q4_0", "larger, slower, better at reasoning", false),
-            mdl("deepseek-r1:7b", "4.7 GB", "Q4_K_M", "shows its reasoning steps", false),
-            mdl("nomic-embed-text", "274 MB", "F16", "embeddings for search and retrieval", false),
+            mdl("llama3.2:3b", "2.0 GB", "Q4_K_M", "small general model, quick on a laptop"),
+            mdl("qwen2.5:7b", "4.7 GB", "Q4_K_M", "solid multilingual chat"),
+            mdl("mistral:7b", "4.1 GB", "Q4_0", "fast, good for short answers"),
+            mdl("gemma2:9b", "5.4 GB", "Q4_0", "larger, slower, better at reasoning"),
+            mdl("deepseek-r1:7b", "4.7 GB", "Q4_K_M", "shows its reasoning steps"),
+            mdl("nomic-embed-text", "274 MB", "F16", "embeddings for search and retrieval"),
         ],
-        // loaded from a .gguf file on disk, so the row is a file name
         "llamacpp" => vec![
-            mdl("Llama-3.2-3B-Instruct-Q4_K_M.gguf", "2.0 GB", "Q4_K_M", "3B instruct, fits in 8 GB of RAM", true),
-            mdl("Qwen2.5-7B-Instruct-Q4_K_M.gguf", "4.7 GB", "Q4_K_M", "7B instruct, strong multilingual", false),
-            mdl("Mistral-7B-Instruct-v0.3-Q4_K_M.gguf", "4.4 GB", "Q4_K_M", "7B instruct, steady quality", false),
-            mdl("Phi-3.5-mini-instruct-Q4_K_M.gguf", "2.4 GB", "Q4_K_M", "3.8B, very fast on CPU", false),
-            mdl("nomic-embed-text-v1.5-Q8_0.gguf", "146 MB", "Q8_0", "embeddings only", false),
+            mdl("qwen2.5-0.5b-instruct-q4_k_m.gguf", "468 MB", "Q4_K_M", "0.5B multilingual (ID/EN), runs smoothly in 4 GB RAM"),
+            mdl("Llama-3.2-3B-Instruct-Q4_K_M.gguf", "2.0 GB", "Q4_K_M", "3B instruct, fits in 8 GB of RAM"),
+            mdl("Qwen2.5-7B-Instruct-Q4_K_M.gguf", "4.7 GB", "Q4_K_M", "7B instruct, strong multilingual"),
+            mdl("Mistral-7B-Instruct-v0.3-Q4_K_M.gguf", "4.4 GB", "Q4_K_M", "7B instruct, steady quality"),
+            mdl("Phi-3.5-mini-instruct-Q4_K_M.gguf", "2.4 GB", "Q4_K_M", "3.8B, very fast on CPU"),
+            mdl("nomic-embed-text-v1.5-Q8_0.gguf", "146 MB", "Q8_0", "embeddings only"),
         ],
         _ => Vec::new(),
     }
@@ -277,12 +306,6 @@ impl Service {
         }
     }
 
-    /// The address a running service is managed from in an ordinary browser,
-    /// when it has a web page of its own. Kept here as data so the detail page
-    /// can offer the button without one special case per service, and so the
-    /// panel never pretends to redraw a program's own screens: n8n's editor,
-    /// OpenClaw's gateway and llama.cpp's small web UI are served by those
-    /// programs themselves, on the port the panel already lists for them.
     pub fn gui_url(&self) -> Option<String> {
         let path = match self.id.as_str() {
             "n8n" | "openclaw" | "llamacpp" => "/",
@@ -295,63 +318,85 @@ impl Service {
     }
 }
 
-fn vlist(list: &[(&str, bool)]) -> Vec<Version> {
+fn vlist(list: &[&str]) -> Vec<Version> {
     list.iter()
-        .map(|(l, i)| Version {
+        .map(|l| Version {
             label: (*l).to_string(),
-            installed: *i,
+            installed: false,
         })
         .collect()
 }
 
-#[allow(clippy::too_many_arguments)]
-fn svc(
-    id: &str,
-    name: &str,
+fn os_exe(win_name: &str, unix_name: &str) -> String {
+    if cfg!(windows) {
+        win_name.to_string()
+    } else {
+        unix_name.to_string()
+    }
+}
+
+struct SvcDef<'a> {
+    id: &'a str,
+    name: &'a str,
     group: Group,
-    glyph: &str,
+    glyph: &'a str,
     accent: (u8, u8, u8),
     port: u16,
-    vers: &[(&str, bool)],
+    win_exe: &'a str,
+    unix_exe: &'a str,
+    vers: &'a [&'a str],
     current: usize,
-    desc: &str,
-) -> Service {
-    let base = std::env::current_dir()
-        .map(|p| p.display().to_string())
-        .unwrap_or_else(|_| ".".to_string());
-    let cfg_path = if id == "nginx" {
-        format!("{}/data/nginx/common/conf/nginx.conf", base)
+    desc: &'a str,
+}
+
+fn svc(d: SvcDef<'_>) -> Service {
+    let base = app_base_dir();
+    let cfg_path = if d.id == "nginx" {
+        base.join("data")
+            .join("nginx")
+            .join("common")
+            .join("conf")
+            .join("nginx.conf")
     } else {
-        format!("{}/data/{}/{}.conf", base, id, id)
+        base.join("data")
+            .join(d.id)
+            .join(format!("{}.conf", d.id))
     };
-    let log_path = format!("{}/data/{}/logs/{}.log", base, id, id);
-    let bin_path = format!("{}/data/{}/bin/{}", base, id, id);
+    let log_path = base
+        .join("data")
+        .join(d.id)
+        .join("logs")
+        .join(format!("{}.log", d.id));
+    let exe = os_exe(d.win_exe, d.unix_exe);
+    let bin_path = base.join("data").join(d.id).join("bin").join(&exe);
     let mut s = Service {
-        id: id.to_string(),
-        name: name.to_string(),
-        group,
-        glyph: glyph.to_string(),
-        accent: Color32::from_rgb(accent.0, accent.1, accent.2),
-        port,
-        versions: vlist(vers),
-        current,
+        id: d.id.to_string(),
+        name: d.name.to_string(),
+        group: d.group,
+        glyph: d.glyph.to_string(),
+        accent: Color32::from_rgb(d.accent.0, d.accent.1, d.accent.2),
+        port: d.port,
+        exe,
+        versions: vlist(d.vers),
+        current: d.current,
         state: SvcState::Stopped,
+        restart_pending: false,
         since: 0.0,
         pid: 0,
         log: Vec::new(),
         config: String::new(),
-        cfg_path,
-        log_path,
-        bin_path,
-        desc: desc.to_string(),
-        models: models_for(id),
-        link: link_for(id),
+        cfg_path: cfg_path.display().to_string(),
+        log_path: log_path.display().to_string(),
+        bin_path: bin_path.display().to_string(),
+        desc: d.desc.to_string(),
+        models: models_for(d.id),
+        link: link_for(d.id),
     };
     s.config = default_config(&s);
     s
 }
 
-fn default_config(s: &Service) -> String {
+pub fn default_config(s: &Service) -> String {
     match s.id.as_str() {
         "mysql" => format!(
             "[mysqld]\n# Only allow connections from localhost\nbind-address = 127.0.0.1\nsql-mode = NO_ENGINE_SUBSTITUTION\nport = {}\nsocket = mysql.sock\ndatadir = ./data-{}\n\n[client]\nport = {}\n",
@@ -359,8 +404,14 @@ fn default_config(s: &Service) -> String {
             s.version(),
             s.port
         ),
+        "mariadb" => format!(
+            "[mysqld]\nbind-address = 127.0.0.1\nport = {}\ndatadir = ./data-{}\n\n[client]\nport = {}\n",
+            s.port,
+            s.version(),
+            s.port
+        ),
         "nginx" => format!(
-            "user current;\nworker_processes auto;\npid logs/nginx.pid;\nerror_log logs/error.log;\n\nevents {{\n    worker_connections 1024;\n}}\n\nhttp {{\n    include mime.types;\n    default_type application/octet-stream;\n    sendfile on;\n    keepalive_timeout 65;\n    include vhost/*.conf;\n    server {{\n        listen {};\n        server_name localhost;\n        root html;\n        index index.html index.php;\n    }}\n}}\n",
+            "worker_processes auto;\npid logs/nginx.pid;\nerror_log logs/error.log;\n\nevents {{\n    worker_connections 1024;\n}}\n\nhttp {{\n    include mime.types;\n    default_type application/octet-stream;\n    sendfile on;\n    keepalive_timeout 65;\n    include vhost/*.conf;\n    server {{\n        listen {};\n        server_name localhost;\n        root html;\n        index index.html index.php;\n    }}\n}}\n",
             s.port
         ),
         "redis" => format!(
@@ -372,15 +423,15 @@ fn default_config(s: &Service) -> String {
             s.port
         ),
         "php" => format!(
-            "[global]\npid = run/php-fpm.pid\nerror_log = logs/php-fpm.log\n\ndaemonize = no\n\n[www]\nuser = current\ngroup = current\nlisten = 127.0.0.1:{}\npm = dynamic\npm.max_children = 10\npm.start_servers = 2\n",
-            s.port
+            "; PHP CGI / FastCGI configuration\n; On Windows php-cgi.exe binds to 127.0.0.1:{}\nlisten = 127.0.0.1:{}\ncgi.fix_pathinfo = 1\n",
+            s.port, s.port
         ),
         "mongodb" => format!(
             "storage:\n  dbPath: ./data/db\nnet:\n  bindIp: 127.0.0.1\n  port: {}\n",
             s.port
         ),
         "llamacpp" => format!(
-            "# llama-server flags, one per line\n# put a .gguf file in ./models and point -m at it\n-m ./models/model.gguf\n--host 127.0.0.1\n--port {}\n-c 4096\n--threads 8\n-ngl 0\n",
+            "# llama-server flags, one per line\n# bundled 4GB-RAM model in ../models/\n-m ../models/qwen2.5-0.5b-instruct-q4_k_m.gguf\n--host 127.0.0.1\n--port {}\n-c 2048\n--threads 4\n-ngl 0\n",
             s.port
         ),
         _ => format!(
@@ -394,147 +445,288 @@ fn default_config(s: &Service) -> String {
 
 pub fn default_services() -> Vec<Service> {
     vec![
-        svc("nginx", "Nginx", Group::Web, "N", (0x39, 0xd3, 0x8a), 80,
-            &[("1.27.3", true), ("1.26.2", true), ("1.25.5", true), ("1.24.0", false)], 0,
-            "High performance HTTP and reverse proxy server. Sites are served from a vhost folder inside the nginx data directory."),
-        svc("apache", "Apache", Group::Web, "A", (0xd9, 0x5a, 0x4a), 80,
-            &[("2.4.62", true), ("2.4.59", true), ("2.4.58", false)], 0,
-            "The Apache HTTP server. Virtual hosts are written per site, and the rewrite rules belong in the project file."),
-        svc("caddy", "Caddy", Group::Web, "C", (0x4a, 0x8d, 0xd9), 80,
-            &[("2.8.4", true), ("2.7.6", false)], 0,
-            "Web server with automatic HTTPS. One configuration file per site under the vhost folder."),
-        svc("frankenphp", "FrankenPHP", Group::Web, "F", (0x8b, 0x6b, 0xd9), 80,
-            &[("1.2.5", false)], 0,
-            "PHP application server built on Caddy, runs workers next to the web server."),
-        svc("php", "PHP", Group::Lang, "P", (0x77, 0x74, 0xb4), 9000,
-            &[("8.4.0", true), ("8.3.14", true), ("8.2.27", true), ("8.1.31", true), ("7.4.33", false)], 0,
-            "PHP runtime with php-fpm. Nginx sites get an enable-php-<version>.conf file that points at this version."),
-        svc("node", "Node.js", Group::Lang, "Js", (0x6f, 0xa8, 0x4f), 3000,
-            &[("22.12.0", true), ("20.18.1", true), ("18.20.5", false)], 0,
-            "JavaScript runtime, one folder per major version with its own global packages."),
-        svc("python", "Python", Group::Lang, "Py", (0x4b, 0x7c, 0xc4), 8000,
-            &[("3.12.8", true), ("3.11.11", true), ("3.10.16", false)], 0,
-            "Python runtime with pip, one virtual environment per version."),
-        svc("golang", "Go", Group::Lang, "Go", (0x3f, 0xb6, 0xd8), 8080,
-            &[("1.23.4", true), ("1.22.10", false)], 0,
-            "Go toolchain. Module cache and GOPATH live inside this folder."),
-        svc("java", "Java", Group::Lang, "Jv", (0xe0, 0x6b, 0x3c), 8080,
-            &[("21.0.5", true), ("17.0.13", true), ("8.0.442", false)], 0,
-            "JDK with JAVA_HOME switching. Maven and Gradle use the version picked here."),
-        svc("rust", "Rust", Group::Lang, "Rs", (0xd8, 0x6a, 0x2a), 8080,
-            &[("1.83.0", true), ("1.82.0", false)], 0,
-            "Rust toolchain with cargo and rustup, kept per version."),
-        svc("ruby", "Ruby", Group::Lang, "Rb", (0xc9, 0x3a, 0x3a), 3000,
-            &[("3.3.6", false), ("3.2.6", false)], 0,
-            "Ruby runtime with gem, installed through the platform package manager on some systems."),
-        svc("deno", "Deno", Group::Lang, "De", (0x44, 0x5a, 0x6b), 8000,
-            &[("2.1.4", false)], 0,
-            "Deno runtime for TypeScript and JavaScript."),
-        svc("bun", "Bun", Group::Lang, "Bn", (0xe8, 0xc5, 0x8a), 3000,
-            &[("1.1.42", false)], 0,
-            "Fast JavaScript runtime and package manager."),
-        svc("dotnet", ".NET", Group::Lang, "Nt", (0x5c, 0x2d, 0x91), 5000,
-            &[("9.0.0", false), ("8.0.11", true)], 1,
-            ".NET SDK and runtime, one side by side folder per major version."),
-        svc("flutter", "Flutter", Group::Lang, "Fl", (0x3d, 0x8d, 0xdd), 8181,
-            &[("3.29.3", false), ("3.27.4", false)], 0,
-            "Flutter SDK with the Dart toolchain. One folder per release channel, and the panel probes port 8181 where the debug service and DevTools answer."),
-        svc("gradle", "Gradle", Group::Lang, "Gr", (0x35, 0xa3, 0xb5), 0,
-            &[("8.12", false), ("8.10.2", false)], 0,
-            "Build tool for JVM projects. It runs as a command and opens no port of its own, and it uses the Java version picked above."),
-        svc("mysql", "MySQL", Group::Db, "My", (0x00, 0x75, 0x8f), 3306,
-            &[("9.1.0", true), ("8.4.3", true), ("8.0.40", true), ("5.7.44", false)], 0,
-            "The first start creates the data folder and sets the root password. Only local connections are allowed."),
-        svc("mariadb", "MariaDB", Group::Db, "Ma", (0xb5, 0x4a, 0x5d), 3307,
-            &[("11.4.4", true), ("10.11.10", true)], 0,
-            "MariaDB server, configured the same way as MySQL with its own port so both can run."),
-        svc("postgresql", "PostgreSQL", Group::Db, "Pg", (0x33, 0x66, 0x91), 5432,
-            &[("17.2", true), ("16.6", true), ("15.10", false)], 0,
-            "PostgreSQL server with a local socket, listening on loopback only."),
-        svc("mongodb", "MongoDB", Group::Db, "Mg", (0x4f, 0xaa, 0x48), 27017,
-            &[("8.0.4", true), ("7.0.16", false)], 0,
-            "Document database, data folder inside its own version folder."),
-        svc("clickhouse", "ClickHouse", Group::Db, "Ch", (0xf2, 0xc3, 0x1a), 8123,
-            &[("24.11.1", false)], 0,
-            "Column store for analytics, HTTP interface on port 8123."),
-        svc("redis", "Redis", Group::Cache, "Rd", (0xd8, 0x3a, 0x3a), 6379,
-            &[("7.4.1", true), ("7.2.6", true), ("6.2.16", false)], 0,
-            "In memory cache bound to loopback. Snapshots are written next to the configuration file."),
-        svc("memcached", "Memcached", Group::Cache, "Mc", (0x5a, 0x8f, 0x8f), 11211,
-            &[("1.6.32", true)], 0,
-            "Simple in memory key value store for temporary data."),
-        svc("rabbitmq", "RabbitMQ", Group::Cache, "Rq", (0xf6, 0x7a, 0x1e), 5672,
-            &[("3.13.7", false)], 0,
-            "Message broker with the management plugin on port 15672."),
-        svc("elasticsearch", "Elasticsearch", Group::Search, "Es", (0xf2, 0xb3, 0x1a), 9200,
-            &[("8.16.1", false)], 0,
-            "Search engine and analytics store. Needs a JVM and a large heap."),
-        svc("meilisearch", "MeiliSearch", Group::Search, "Me", (0x5c, 0x3d, 0xd9), 7700,
-            &[("1.12.0", true)], 0,
-            "Lightweight full text search engine with an HTTP API."),
-        svc("typesense", "Typesense", Group::Search, "Ty", (0x2b, 0x8c, 0x9c), 8108,
-            &[("27.1", false)], 0,
-            "Typo tolerant search engine, single binary."),
-        svc("zincsearch", "ZincSearch", Group::Search, "Zn", (0x4a, 0x6c, 0xd9), 4080,
-            &[("0.4.10", false)], 0,
-            "Search engine that keeps its index in a folder."),
-        svc("dns", "DNS Server", Group::Dns, "Dn", (0x8a, 0x8a, 0xd9), 53,
-            &[("1.0.4", true)], 0,
-            "Local DNS answers for the sites added here, so *.test names resolve to loopback."),
-        svc("ftpsrv", "FTP Server", Group::Ftp, "Ft", (0x6b, 0x8a, 0x9c), 21,
-            &[("1.0.0", false)], 0,
-            "FTP server with one account per site folder."),
-        svc("mailpit", "MailPit", Group::Mail, "Mp", (0x8a, 0x6b, 0xd9), 1025,
-            &[("1.21.7", true)], 0,
-            "Catches outgoing mail while developing. Web interface on port 8025."),
-        svc("minio", "MinIO", Group::Storage, "Mo", (0xc4, 0x3d, 0x5d), 9000,
-            &[("2024.12.18", false)], 0,
-            "S3 compatible object storage with a console on port 9001."),
-        svc("cloudflared", "Cloudflared", Group::Tunnel, "Cf", (0xf6, 0x8a, 0x1e), 0,
-            &[("2024.12.2", false)], 0,
-            "Tunnel that publishes a local site on a public hostname."),
-        svc("consul", "Consul", Group::Governance, "Co", (0xd9, 0x5a, 0xa0), 8500,
-            &[("1.20.1", false)], 0,
-            "Service registry and health checking with a web interface on the same port."),
-        svc("podman", "Podman", Group::Container, "Po", (0x8a, 0x3d, 0xd9), 0,
-            &[("5.3.1", false)], 0,
-            "Rootless containers, the machine you already have."),
-        svc("claudecode", "Claude Code", Group::AiCode, "Cc", (0xd9, 0x7a, 0x3d), 0,
-            &[("0.9.2", true)], 0,
-            "A coding assistant command line tool managed from the same panel."),
-        svc("copilotcli", "GitHub Copilot CLI", Group::AiCode, "Gh", (0x6e, 0x7b, 0xf0), 0,
-            &[("0.0.21", true), ("0.0.18", false)], 0,
-            "Copilot in the terminal: ask for a command, explain an error, work through a task."),
-        svc("antigravity", "Antigravity CLI", Group::AiCode, "Ag", (0x8f, 0x6b, 0xe8), 0,
-            &[("0.4.1", true), ("0.3.9", false)], 0,
-            "Agent style coding assistant driven from a terminal, with a config file per project."),
-        svc("opencode", "OpenCode", Group::AiCode, "Oc", (0x2f, 0xbf, 0xa8), 0,
-            &[("0.9.4", true), ("0.9.0", false)], 0,
-            "Open source coding agent that can point at a local model instead of a hosted one."),
-        svc("codex", "Codex CLI", Group::AiCode, "Cx", (0x3d, 0x8b, 0xf0), 0,
-            &[("0.2.0", true), ("0.1.8", false)], 0,
-            "Command line coding agent that reads the project, edits files and runs commands."),
-        svc("ollama", "Ollama", Group::Ai, "Ol", (0x4a, 0x4a, 0x5a), 11434,
-            &[("0.5.4", false)], 0,
-            "Runs local models and answers on port 11434."),
-        svc("llamacpp", "llama.cpp", Group::Ai, "Lc", (0x4c, 0x9a, 0x8a), 8080,
-            &[("b4572", true), ("b4400", true), ("b4100", false)], 0,
-            "Local AI inference server. llama-server loads one GGUF model file and answers on port 8080 with an OpenAI compatible API, so a site or editor can talk to it offline."),
-        svc("n8n", "n8n", Group::Ai, "N8", (0xea, 0x4b, 0x71), 5678,
-            &[("1.72.1", false), ("1.70.3", false)], 0,
-            "Workflow automation server. The editor and the webhooks it listens for answer on port 5678, so a running workflow stays reachable from the browser and from other services."),
-        svc("hermes", "Hermes", Group::Ai, "He", (0xa8, 0x7c, 0xe0), 0,
-            &[("0.4.0", false), ("0.3.2", false)], 0,
-            "Assistant service managed from the same panel. It is listed without a fixed port, so the panel starts and stops it but probes nothing until a port is set here."),
-        svc("openclaw", "OpenClaw", Group::Ai, "Cl", (0xcf, 0x6a, 0x4a), 18789,
-            &[("2026.1.5", false), ("2026.1.2", false)], 0,
-            "Personal AI agent that runs on your own machine and is reached through a local gateway; the panel probes port 18789, the gateway's usual address."),
-        svc("git", "Git", Group::Other, "Gt", (0xf0, 0x50, 0x32), 0,
-            &[("2.47.1", true), ("2.46.0", true), ("2.43.0", false)], 0,
-            "Version control the panel itself relies on. Managed here so every project uses the same build."),
-        svc("aichat", "AI Chat", Group::Other, "Ai", (0x4c, 0x9a, 0x8a), 0,
-            &[("1.0.0", true)], 0,
-            "A chat window that talks to whichever local AI service is running."),
+        svc(SvcDef {
+            id: "nginx", name: "Nginx", group: Group::Web, glyph: "N",
+            accent: (0x39, 0xd3, 0x8a), port: 80, win_exe: "nginx.exe", unix_exe: "nginx",
+            vers: &["1.27.3", "1.26.2", "1.25.5", "1.24.0"], current: 0,
+            desc: "High performance HTTP and reverse proxy server. Sites are served from a vhost folder inside the nginx data directory.",
+        }),
+        svc(SvcDef {
+            id: "apache", name: "Apache", group: Group::Web, glyph: "A",
+            accent: (0xd9, 0x5a, 0x4a), port: 8081, win_exe: "httpd.exe", unix_exe: "httpd",
+            vers: &["2.4.62", "2.4.59", "2.4.58"], current: 0,
+            desc: "The Apache HTTP server. Virtual hosts are written per site, listening on port 8081 by default to avoid clashing with Nginx.",
+        }),
+        svc(SvcDef {
+            id: "caddy", name: "Caddy", group: Group::Web, glyph: "C",
+            accent: (0x4a, 0x8d, 0xd9), port: 8082, win_exe: "caddy.exe", unix_exe: "caddy",
+            vers: &["2.8.4", "2.7.6"], current: 0,
+            desc: "Web server with automatic HTTPS. One configuration file per site under the vhost folder.",
+        }),
+        svc(SvcDef {
+            id: "frankenphp", name: "FrankenPHP", group: Group::Web, glyph: "F",
+            accent: (0x8b, 0x6b, 0xd9), port: 8083, win_exe: "frankenphp.exe", unix_exe: "frankenphp",
+            vers: &["1.2.5"], current: 0,
+            desc: "PHP application server built on Caddy, runs workers next to the web server.",
+        }),
+        svc(SvcDef {
+            id: "php", name: "PHP", group: Group::Lang, glyph: "P",
+            accent: (0x77, 0x74, 0xb4), port: 9001, win_exe: "php-cgi.exe", unix_exe: "php-fpm",
+            vers: &["8.4.0", "8.3.14", "8.2.27", "8.1.31", "7.4.33"], current: 0,
+            desc: "PHP runtime (php-cgi on Windows, php-fpm on Unix) on port 9001 so it never clashes with MinIO on 9000.",
+        }),
+        svc(SvcDef {
+            id: "node", name: "Node.js", group: Group::Lang, glyph: "Js",
+            accent: (0x6f, 0xa8, 0x4f), port: 0, win_exe: "node.exe", unix_exe: "node",
+            vers: &["22.12.0", "20.18.1", "18.20.5"], current: 0,
+            desc: "JavaScript runtime, one folder per major version with its own global packages.",
+        }),
+        svc(SvcDef {
+            id: "python", name: "Python", group: Group::Lang, glyph: "Py",
+            accent: (0x4b, 0x7c, 0xc4), port: 0, win_exe: "python.exe", unix_exe: "python3",
+            vers: &["3.12.8", "3.11.11", "3.10.16"], current: 0,
+            desc: "Python runtime with pip, one virtual environment per version.",
+        }),
+        svc(SvcDef {
+            id: "golang", name: "Go", group: Group::Lang, glyph: "Go",
+            accent: (0x3f, 0xb6, 0xd8), port: 0, win_exe: "go.exe", unix_exe: "go",
+            vers: &["1.23.4", "1.22.10"], current: 0,
+            desc: "Go toolchain. Module cache and GOPATH live inside this folder.",
+        }),
+        svc(SvcDef {
+            id: "java", name: "Java", group: Group::Lang, glyph: "Jv",
+            accent: (0xe0, 0x6b, 0x3c), port: 0, win_exe: "java.exe", unix_exe: "java",
+            vers: &["21.0.5", "17.0.13", "8.0.442"], current: 0,
+            desc: "JDK with JAVA_HOME switching. Maven and Gradle use the version picked here.",
+        }),
+        svc(SvcDef {
+            id: "rust", name: "Rust", group: Group::Lang, glyph: "Rs",
+            accent: (0xd8, 0x6a, 0x2a), port: 0, win_exe: "cargo.exe", unix_exe: "cargo",
+            vers: &["1.83.0", "1.82.0"], current: 0,
+            desc: "Rust toolchain with cargo and rustup, kept per version.",
+        }),
+        svc(SvcDef {
+            id: "ruby", name: "Ruby", group: Group::Lang, glyph: "Rb",
+            accent: (0xc9, 0x3a, 0x3a), port: 0, win_exe: "ruby.exe", unix_exe: "ruby",
+            vers: &["3.3.6", "3.2.6"], current: 0,
+            desc: "Ruby runtime with gem, installed through the platform package manager on some systems.",
+        }),
+        svc(SvcDef {
+            id: "deno", name: "Deno", group: Group::Lang, glyph: "De",
+            accent: (0x44, 0x5a, 0x6b), port: 0, win_exe: "deno.exe", unix_exe: "deno",
+            vers: &["2.1.4"], current: 0,
+            desc: "Deno runtime for TypeScript and JavaScript.",
+        }),
+        svc(SvcDef {
+            id: "bun", name: "Bun", group: Group::Lang, glyph: "Bn",
+            accent: (0xe8, 0xc5, 0x8a), port: 0, win_exe: "bun.exe", unix_exe: "bun",
+            vers: &["1.1.42"], current: 0,
+            desc: "Fast JavaScript runtime and package manager.",
+        }),
+        svc(SvcDef {
+            id: "dotnet", name: ".NET", group: Group::Lang, glyph: "Nt",
+            accent: (0x5c, 0x2d, 0x91), port: 0, win_exe: "dotnet.exe", unix_exe: "dotnet",
+            vers: &["9.0.0", "8.0.11"], current: 0,
+            desc: ".NET SDK and runtime, one side by side folder per major version.",
+        }),
+        svc(SvcDef {
+            id: "flutter", name: "Flutter", group: Group::Lang, glyph: "Fl",
+            accent: (0x3d, 0x8d, 0xdd), port: 8181, win_exe: "flutter.bat", unix_exe: "flutter",
+            vers: &["3.29.3", "3.27.4"], current: 0,
+            desc: "Flutter SDK with the Dart toolchain. One folder per release channel, and the panel probes port 8181 where the debug service and DevTools answer.",
+        }),
+        svc(SvcDef {
+            id: "gradle", name: "Gradle", group: Group::Lang, glyph: "Gr",
+            accent: (0x35, 0xa3, 0xb5), port: 0, win_exe: "gradle.bat", unix_exe: "gradle",
+            vers: &["8.12", "8.10.2"], current: 0,
+            desc: "Build tool for JVM projects. It runs as a command and opens no port of its own, and it uses the Java version picked above.",
+        }),
+        svc(SvcDef {
+            id: "mysql", name: "MySQL", group: Group::Db, glyph: "My",
+            accent: (0x00, 0x75, 0x8f), port: 3306, win_exe: "mysqld.exe", unix_exe: "mysqld",
+            vers: &["9.1.0", "8.4.3", "8.0.40", "5.7.44"], current: 0,
+            desc: "The first start creates the data folder and sets the root password. Only local connections are allowed.",
+        }),
+        svc(SvcDef {
+            id: "mariadb", name: "MariaDB", group: Group::Db, glyph: "Ma",
+            accent: (0xb5, 0x4a, 0x5d), port: 3307, win_exe: "mariadbd.exe", unix_exe: "mariadbd",
+            vers: &["11.4.4", "10.11.10"], current: 0,
+            desc: "MariaDB server, configured the same way as MySQL with its own port so both can run.",
+        }),
+        svc(SvcDef {
+            id: "postgresql", name: "PostgreSQL", group: Group::Db, glyph: "Pg",
+            accent: (0x33, 0x66, 0x91), port: 5432, win_exe: "postgres.exe", unix_exe: "postgres",
+            vers: &["17.2", "16.6", "15.10"], current: 0,
+            desc: "PostgreSQL server with a local socket, listening on loopback only.",
+        }),
+        svc(SvcDef {
+            id: "mongodb", name: "MongoDB", group: Group::Db, glyph: "Mg",
+            accent: (0x4f, 0xaa, 0x48), port: 27017, win_exe: "mongod.exe", unix_exe: "mongod",
+            vers: &["8.0.4", "7.0.16"], current: 0,
+            desc: "Document database, data folder inside its own version folder.",
+        }),
+        svc(SvcDef {
+            id: "clickhouse", name: "ClickHouse", group: Group::Db, glyph: "Ch",
+            accent: (0xf2, 0xc3, 0x1a), port: 8123, win_exe: "clickhouse-server.exe", unix_exe: "clickhouse-server",
+            vers: &["24.11.1"], current: 0,
+            desc: "Column store for analytics, HTTP interface on port 8123.",
+        }),
+        svc(SvcDef {
+            id: "redis", name: "Redis", group: Group::Cache, glyph: "Rd",
+            accent: (0xd8, 0x3a, 0x3a), port: 6379, win_exe: "redis-server.exe", unix_exe: "redis-server",
+            vers: &["7.4.1", "7.2.6", "6.2.16"], current: 0,
+            desc: "In memory cache bound to loopback. Snapshots are written next to the configuration file.",
+        }),
+        svc(SvcDef {
+            id: "memcached", name: "Memcached", group: Group::Cache, glyph: "Mc",
+            accent: (0x5a, 0x8f, 0x8f), port: 11211, win_exe: "memcached.exe", unix_exe: "memcached",
+            vers: &["1.6.32"], current: 0,
+            desc: "Simple in memory key value store for temporary data.",
+        }),
+        svc(SvcDef {
+            id: "rabbitmq", name: "RabbitMQ", group: Group::Cache, glyph: "Rq",
+            accent: (0xf6, 0x7a, 0x1e), port: 5672, win_exe: "rabbitmq-server.bat", unix_exe: "rabbitmq-server",
+            vers: &["3.13.7"], current: 0,
+            desc: "Message broker with the management plugin on port 15672.",
+        }),
+        svc(SvcDef {
+            id: "elasticsearch", name: "Elasticsearch", group: Group::Search, glyph: "Es",
+            accent: (0xf2, 0xb3, 0x1a), port: 9200, win_exe: "elasticsearch.bat", unix_exe: "elasticsearch",
+            vers: &["8.16.1"], current: 0,
+            desc: "Search engine and analytics store. Needs a JVM and a large heap.",
+        }),
+        svc(SvcDef {
+            id: "meilisearch", name: "MeiliSearch", group: Group::Search, glyph: "Me",
+            accent: (0x5c, 0x3d, 0xd9), port: 7700, win_exe: "meilisearch.exe", unix_exe: "meilisearch",
+            vers: &["1.12.0"], current: 0,
+            desc: "Lightweight full text search engine with an HTTP API.",
+        }),
+        svc(SvcDef {
+            id: "typesense", name: "Typesense", group: Group::Search, glyph: "Ty",
+            accent: (0x2b, 0x8c, 0x9c), port: 8108, win_exe: "typesense-server.exe", unix_exe: "typesense-server",
+            vers: &["27.1"], current: 0,
+            desc: "Typo tolerant search engine, single binary.",
+        }),
+        svc(SvcDef {
+            id: "zincsearch", name: "ZincSearch", group: Group::Search, glyph: "Zn",
+            accent: (0x4a, 0x6c, 0xd9), port: 4080, win_exe: "zincsearch.exe", unix_exe: "zincsearch",
+            vers: &["0.4.10"], current: 0,
+            desc: "Search engine that keeps its index in a folder.",
+        }),
+        svc(SvcDef {
+            id: "dns", name: "DNS Server", group: Group::Dns, glyph: "Dn",
+            accent: (0x8a, 0x8a, 0xd9), port: 53, win_exe: "dns.exe", unix_exe: "dns",
+            vers: &["1.0.4"], current: 0,
+            desc: "Local DNS answers for the sites added here, so *.test names resolve to loopback.",
+        }),
+        svc(SvcDef {
+            id: "ftpsrv", name: "FTP Server", group: Group::Ftp, glyph: "Ft",
+            accent: (0x6b, 0x8a, 0x9c), port: 21, win_exe: "ftpsrv.exe", unix_exe: "ftpsrv",
+            vers: &["1.0.0"], current: 0,
+            desc: "FTP server with one account per site folder.",
+        }),
+        svc(SvcDef {
+            id: "mailpit", name: "MailPit", group: Group::Mail, glyph: "Mp",
+            accent: (0x8a, 0x6b, 0xd9), port: 1025, win_exe: "mailpit.exe", unix_exe: "mailpit",
+            vers: &["1.21.7"], current: 0,
+            desc: "Catches outgoing mail while developing. Web interface on port 8025.",
+        }),
+        svc(SvcDef {
+            id: "minio", name: "MinIO", group: Group::Storage, glyph: "Mo",
+            accent: (0xc4, 0x3d, 0x5d), port: 9000, win_exe: "minio.exe", unix_exe: "minio",
+            vers: &["2024.12.18"], current: 0,
+            desc: "S3 compatible object storage with a console on port 9001.",
+        }),
+        svc(SvcDef {
+            id: "cloudflared", name: "Cloudflared", group: Group::Tunnel, glyph: "Cf",
+            accent: (0xf6, 0x8a, 0x1e), port: 0, win_exe: "cloudflared.exe", unix_exe: "cloudflared",
+            vers: &["2024.12.2"], current: 0,
+            desc: "Tunnel that publishes a local site on a public hostname.",
+        }),
+        svc(SvcDef {
+            id: "consul", name: "Consul", group: Group::Governance, glyph: "Co",
+            accent: (0xd9, 0x5a, 0xa0), port: 8500, win_exe: "consul.exe", unix_exe: "consul",
+            vers: &["1.20.1"], current: 0,
+            desc: "Service registry and health checking with a web interface on the same port.",
+        }),
+        svc(SvcDef {
+            id: "podman", name: "Podman", group: Group::Container, glyph: "Po",
+            accent: (0x8a, 0x3d, 0xd9), port: 0, win_exe: "podman.exe", unix_exe: "podman",
+            vers: &["5.3.1"], current: 0,
+            desc: "Rootless containers, the machine you already have.",
+        }),
+        svc(SvcDef {
+            id: "claudecode", name: "Claude Code", group: Group::AiCode, glyph: "Cc",
+            accent: (0xd9, 0x7a, 0x3d), port: 0, win_exe: "claude.exe", unix_exe: "claude",
+            vers: &["0.9.2"], current: 0,
+            desc: "A coding assistant command line tool managed from the same panel.",
+        }),
+        svc(SvcDef {
+            id: "copilotcli", name: "GitHub Copilot CLI", group: Group::AiCode, glyph: "Gh",
+            accent: (0x6e, 0x7b, 0xf0), port: 0, win_exe: "copilot.exe", unix_exe: "copilot",
+            vers: &["0.0.21", "0.0.18"], current: 0,
+            desc: "Copilot in the terminal: ask for a command, explain an error, work through a task.",
+        }),
+        svc(SvcDef {
+            id: "antigravity", name: "Antigravity CLI", group: Group::AiCode, glyph: "Ag",
+            accent: (0x8f, 0x6b, 0xe8), port: 0, win_exe: "agy.exe", unix_exe: "agy",
+            vers: &["0.4.1", "0.3.9"], current: 0,
+            desc: "Agent style coding assistant driven from a terminal, with a config file per project.",
+        }),
+        svc(SvcDef {
+            id: "opencode", name: "OpenCode", group: Group::AiCode, glyph: "Oc",
+            accent: (0x2f, 0xbf, 0xa8), port: 0, win_exe: "opencode.exe", unix_exe: "opencode",
+            vers: &["0.9.4", "0.9.0"], current: 0,
+            desc: "Open source coding agent that can point at a local model instead of a hosted one.",
+        }),
+        svc(SvcDef {
+            id: "codex", name: "Codex CLI", group: Group::AiCode, glyph: "Cx",
+            accent: (0x3d, 0x8b, 0xf0), port: 0, win_exe: "codex.exe", unix_exe: "codex",
+            vers: &["0.2.0", "0.1.8"], current: 0,
+            desc: "Command line coding agent that reads the project, edits files and runs commands.",
+        }),
+        svc(SvcDef {
+            id: "ollama", name: "Ollama", group: Group::Ai, glyph: "Ol",
+            accent: (0x4a, 0x4a, 0x5a), port: 11434, win_exe: "ollama.exe", unix_exe: "ollama",
+            vers: &["0.5.4"], current: 0,
+            desc: "Runs local models and answers on port 11434.",
+        }),
+        svc(SvcDef {
+            id: "llamacpp", name: "llama.cpp", group: Group::Ai, glyph: "Lc",
+            accent: (0x4c, 0x9a, 0x8a), port: 8080, win_exe: "llama-server.exe", unix_exe: "llama-server",
+            vers: &["b4572", "b4400", "b4100"], current: 0,
+            desc: "Local AI inference server. llama-server loads one GGUF model file and answers on port 8080 with an OpenAI compatible API, so a site or editor can talk to it offline.",
+        }),
+        svc(SvcDef {
+            id: "n8n", name: "n8n", group: Group::Ai, glyph: "N8",
+            accent: (0xea, 0x4b, 0x71), port: 5678, win_exe: "n8n.cmd", unix_exe: "n8n",
+            vers: &["1.72.1", "1.70.3"], current: 0,
+            desc: "Workflow automation server. The editor and the webhooks it listens for answer on port 5678, so a running workflow stays reachable from the browser and from other services.",
+        }),
+        svc(SvcDef {
+            id: "hermes", name: "Hermes", group: Group::Ai, glyph: "He",
+            accent: (0xa8, 0x7c, 0xe0), port: 0, win_exe: "hermes.exe", unix_exe: "hermes",
+            vers: &["0.4.0", "0.3.2"], current: 0,
+            desc: "Assistant service managed from the same panel. It is listed without a fixed port, so the panel starts and stops it but probes nothing until a port is set here.",
+        }),
+        svc(SvcDef {
+            id: "openclaw", name: "OpenClaw", group: Group::Ai, glyph: "Cl",
+            accent: (0xcf, 0x6a, 0x4a), port: 18789, win_exe: "openclaw.exe", unix_exe: "openclaw",
+            vers: &["2026.1.5", "2026.1.2"], current: 0,
+            desc: "Personal AI agent that runs on your own machine and is reached through a local gateway; the panel probes port 18789, the gateway's usual address.",
+        }),
+        svc(SvcDef {
+            id: "git", name: "Git", group: Group::Other, glyph: "Gt",
+            accent: (0xf0, 0x50, 0x32), port: 0, win_exe: "git.exe", unix_exe: "git",
+            vers: &["2.47.1", "2.46.0", "2.43.0"], current: 0,
+            desc: "Version control the panel itself relies on. Managed here so every project uses the same build.",
+        }),
+        svc(SvcDef {
+            id: "aichat", name: "AI Chat", group: Group::Other, glyph: "Ai",
+            accent: (0x4c, 0x9a, 0x8a), port: 0, win_exe: "", unix_exe: "",
+            vers: &["1.0.0"], current: 0,
+            desc: "A chat window that talks to whichever local AI service is running.",
+        }),
     ]
 }
 
@@ -567,17 +759,17 @@ pub fn default_sites() -> Vec<Site> {
         Site {
             domain: "api.test".to_string(),
             root: "./www/api".to_string(),
-            port: 80,
+            port: 443,
             server: "Nginx".to_string(),
             ssl: true,
             enabled: true,
-            remark: "PHP 8.3".to_string(),
+            remark: "PHP 8.4".to_string(),
         },
     ]
 }
 
 // ---------------------------------------------------------------------------
-// Cron
+// Cron (BL-08: standard OR dom/dow, 5/10 step, dow 7, names, local timezone)
 // ---------------------------------------------------------------------------
 
 #[derive(Clone)]
@@ -586,6 +778,7 @@ pub struct CronJob {
     pub expr: String,
     pub command: String,
     pub enabled: bool,
+    pub last_run_min: i64,
     pub last_error: Option<String>,
 }
 
@@ -595,41 +788,81 @@ pub struct CronSpec {
     dom: Vec<u32>,
     month: Vec<u32>,
     dow: Vec<u32>,
+    dom_wild: bool,
+    dow_wild: bool,
 }
 
-fn field(part: &str, lo: u32, hi: u32) -> Result<Vec<u32>, String> {
+fn parse_atom(token: &str, lo: u32, hi: u32, names: Option<&[(&str, u32)]>, allow_dow_seven: bool) -> Result<u32, String> {
+    let up = token.trim().to_ascii_uppercase();
+    if let Some(table) = names {
+        for &(n, v) in table {
+            if up == n {
+                return Ok(v);
+            }
+        }
+    }
+    let mut v: u32 = up.parse().map_err(|_| format!("bad value '{token}'"))?;
+    if allow_dow_seven && v == 7 {
+        v = 0;
+    }
+    if v < lo || v > hi {
+        return Err(format!("value out of range {lo}-{hi}"));
+    }
+    Ok(v)
+}
+
+const MONTH_NAMES: [(&str, u32); 12] = [
+    ("JAN", 1), ("FEB", 2), ("MAR", 3), ("APR", 4),
+    ("MAY", 5), ("JUN", 6), ("JUL", 7), ("AUG", 8),
+    ("SEP", 9), ("OCT", 10), ("NOV", 11), ("DEC", 12),
+];
+
+const DOW_NAMES: [(&str, u32); 7] = [
+    ("SUN", 0), ("MON", 1), ("TUE", 2), ("WED", 3),
+    ("THU", 4), ("FRI", 5), ("SAT", 6),
+];
+
+fn field(
+    part: &str,
+    lo: u32,
+    hi: u32,
+    names: Option<&[(&str, u32)]>,
+    allow_dow_seven: bool,
+) -> Result<Vec<u32>, String> {
     let mut out: Vec<u32> = Vec::new();
     for item in part.split(',') {
         let item = item.trim();
         if item.is_empty() {
             return Err("empty field".to_string());
         }
-        let (range_part, step) = match item.split_once('/') {
+        let (range_part, step, has_step) = match item.split_once('/') {
             Some((r, s)) => {
                 let step: u32 = s.parse().map_err(|_| format!("bad step '{s}'"))?;
                 if step == 0 {
                     return Err("step must be 1 or more".to_string());
                 }
-                (r, step)
+                (r, step, true)
             }
-            None => (item, 1),
+            None => (item, 1, false),
         };
         let (mut a, mut b) = if range_part == "*" {
             (lo, hi)
         } else if let Some((x, y)) = range_part.split_once('-') {
             (
-                x.parse::<u32>().map_err(|_| format!("bad value '{x}'"))?,
-                y.parse::<u32>().map_err(|_| format!("bad value '{y}'"))?,
+                parse_atom(x, lo, hi, names, allow_dow_seven)?,
+                parse_atom(y, lo, hi, names, allow_dow_seven)?,
             )
         } else {
-            let v: u32 = range_part.parse().map_err(|_| format!("bad value '{range_part}'"))?;
-            (v, v)
+            let v = parse_atom(range_part, lo, hi, names, allow_dow_seven)?;
+            // Standard cron: `5/10` means `5-hi/10`, whereas `5` means `5-5`.
+            if has_step {
+                (v, hi)
+            } else {
+                (v, v)
+            }
         };
         if a > b {
             std::mem::swap(&mut a, &mut b);
-        }
-        if a < lo || b > hi {
-            return Err(format!("value out of range {lo}-{hi}"));
         }
         let mut v = a;
         while v <= b {
@@ -648,40 +881,53 @@ impl CronSpec {
         if parts.len() != 5 {
             return Err("a schedule needs five fields: minute hour day month weekday".to_string());
         }
+        let dom_wild = parts[2] == "*";
+        let dow_wild = parts[4] == "*";
         Ok(CronSpec {
-            minute: field(parts[0], 0, 59)?,
-            hour: field(parts[1], 0, 23)?,
-            dom: field(parts[2], 1, 31)?,
-            month: field(parts[3], 1, 12)?,
-            dow: field(parts[4], 0, 6)?,
+            minute: field(parts[0], 0, 59, None, false)?,
+            hour: field(parts[1], 0, 23, None, false)?,
+            dom: field(parts[2], 1, 31, None, false)?,
+            month: field(parts[3], 1, 12, Some(&MONTH_NAMES), false)?,
+            dow: field(parts[4], 0, 6, Some(&DOW_NAMES), true)?,
+            dom_wild,
+            dow_wild,
         })
     }
 
     pub fn matches(&self, minute: u32, hour: u32, dom: u32, month: u32, dow: u32) -> bool {
-        self.minute.contains(&minute)
-            && self.hour.contains(&hour)
-            && self.dom.contains(&dom)
-            && self.month.contains(&month)
-            && self.dow.contains(&dow)
+        if !self.minute.contains(&minute)
+            || !self.hour.contains(&hour)
+            || !self.month.contains(&month)
+        {
+            return false;
+        }
+        let dom_ok = self.dom.contains(&dom);
+        let dow_ok = self.dow.contains(&dow);
+        if !self.dom_wild && !self.dow_wild {
+            dom_ok || dow_ok
+        } else {
+            dom_ok && dow_ok
+        }
     }
 
-    /// Next matching minute after `from` (unix minutes), searching at most one year.
+    /// Next matching minute after `from` (unix minutes), searching at most one year
+    /// in local time.
     pub fn next_after(&self, from: i64) -> Option<i64> {
-        let limit = 366 * 24 * 60;
-        let mut t = from + 1;
-        for _ in 0..limit {
-            let (_, month, day, hour, minute, weekday) = split_time(t * 60);
+        let limit: i64 = 366 * 24 * 60;
+        let offset = local_utc_offset_secs();
+        for delta in 1..=limit {
+            let t = from + delta;
+            let (_, month, day, hour, minute, weekday) = split_time(t * 60 + offset);
             if self.matches(minute, hour, day, month, weekday) {
                 return Some(t);
             }
-            t += 1;
         }
         None
     }
 }
 
 // ---------------------------------------------------------------------------
-// Time helpers (no extra crates)
+// Time helpers (no extra crates, local timezone on Windows)
 // ---------------------------------------------------------------------------
 
 pub fn now_secs() -> i64 {
@@ -691,10 +937,52 @@ pub fn now_secs() -> i64 {
         .unwrap_or(0)
 }
 
+#[cfg(windows)]
+pub fn local_utc_offset_secs() -> i64 {
+    #[repr(C)]
+    struct SystemTimeWin {
+        w_year: u16,
+        w_month: u16,
+        w_day_of_week: u16,
+        w_day: u16,
+        w_hour: u16,
+        w_minute: u16,
+        w_second: u16,
+        w_milliseconds: u16,
+    }
+    #[repr(C)]
+    struct TimeZoneInfo {
+        bias: i32,
+        standard_name: [u16; 32],
+        standard_date: SystemTimeWin,
+        standard_bias: i32,
+        daylight_name: [u16; 32],
+        daylight_date: SystemTimeWin,
+        daylight_bias: i32,
+    }
+    extern "system" {
+        fn GetTimeZoneInformation(lp_time_zone_information: *mut TimeZoneInfo) -> u32;
+    }
+    let mut info: TimeZoneInfo = unsafe { std::mem::zeroed() };
+    let kind = unsafe { GetTimeZoneInformation(&mut info) };
+    // Windows Bias: UTC = local + bias_minutes  =>  local = UTC - bias_minutes
+    let extra = match kind {
+        2 => info.daylight_bias,
+        1 => info.standard_bias,
+        _ => 0,
+    };
+    -((info.bias + extra) as i64) * 60
+}
+
+#[cfg(not(windows))]
+pub fn local_utc_offset_secs() -> i64 {
+    0
+}
+
 fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as i64;
+    let doe = z - era * 146_097;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
@@ -714,22 +1002,93 @@ pub fn split_time(epoch: i64) -> (i64, u32, u32, u32, u32, u32) {
 }
 
 pub fn clock_now() -> String {
-    let (_, _, _, h, mi, _) = split_time(now_secs());
-    let s = now_secs().rem_euclid(60);
+    let now = now_secs() + local_utc_offset_secs();
+    let (_, _, _, h, mi, _) = split_time(now);
+    let s = now.rem_euclid(60);
     format!("{:02}:{:02}:{:02}", h, mi, s)
 }
 
 pub fn stamp(minutes_epoch: i64) -> String {
-    let (_, mo, d, h, mi, _) = split_time(minutes_epoch * 60);
+    let (_, mo, d, h, mi, _) = split_time(minutes_epoch * 60 + local_utc_offset_secs());
     format!("{:02}-{:02} {:02}:{:02}", mo, d, h, mi)
 }
 
 // ---------------------------------------------------------------------------
-// Port checking
+// Port checking (single helper with configurable timeout)
 // ---------------------------------------------------------------------------
 
-pub fn port_is_open(port: u16) -> bool {
+pub fn port_is_open_timeout(port: u16, timeout_ms: u64) -> bool {
     use std::net::{SocketAddr, TcpStream};
+    if port == 0 {
+        return false;
+    }
     let addr: SocketAddr = ([127, 0, 0, 1], port).into();
-    TcpStream::connect_timeout(&addr, Duration::from_millis(50)).is_ok()
+    TcpStream::connect_timeout(&addr, Duration::from_millis(timeout_ms)).is_ok()
+}
+
+pub fn port_is_open(port: u16) -> bool {
+    port_is_open_timeout(port, 50)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn all_nonzero_service_ports_are_unique() {
+        let mut seen: HashMap<u16, String> = HashMap::new();
+        for s in default_services() {
+            if s.port == 0 {
+                continue;
+            }
+            if let Some(other) = seen.insert(s.port, s.id.clone()) {
+                panic!("port {} is shared by '{}' and '{}'", s.port, other, s.id);
+            }
+        }
+    }
+
+    #[test]
+    fn service_exe_names_match_real_programs() {
+        let svcs = default_services();
+        let find = |id: &str| svcs.iter().find(|s| s.id == id).unwrap().exe.clone();
+        if cfg!(windows) {
+            assert_eq!(find("mysql"), "mysqld.exe");
+            assert_eq!(find("mariadb"), "mariadbd.exe");
+            assert_eq!(find("postgresql"), "postgres.exe");
+            assert_eq!(find("php"), "php-cgi.exe");
+            assert_eq!(find("rust"), "cargo.exe");
+            assert_eq!(find("golang"), "go.exe");
+            assert_eq!(find("apache"), "httpd.exe");
+            assert_eq!(find("redis"), "redis-server.exe");
+            assert_eq!(find("mongodb"), "mongod.exe");
+            assert_eq!(find("llamacpp"), "llama-server.exe");
+        }
+    }
+
+    #[test]
+    fn cron_uses_or_when_both_dom_and_dow_are_restricted() {
+        let spec = CronSpec::parse("0 0 1 * 1").unwrap();
+        // 1st of month on a Wednesday (dow=3) -> matches via dom
+        assert!(spec.matches(0, 0, 1, 5, 3));
+        // 15th of month on a Monday (dow=1) -> matches via dow
+        assert!(spec.matches(0, 0, 15, 5, 1));
+        // 15th on Wednesday -> does not match
+        assert!(!spec.matches(0, 0, 15, 5, 3));
+    }
+
+    #[test]
+    fn cron_supports_offset_step_dow_seven_and_names() {
+        let step = CronSpec::parse("5/10 * * * *").unwrap();
+        assert!(step.matches(5, 0, 1, 1, 0));
+        assert!(step.matches(15, 0, 1, 1, 0));
+        assert!(step.matches(55, 0, 1, 1, 0));
+        assert!(!step.matches(0, 0, 1, 1, 0));
+
+        let sun = CronSpec::parse("0 9 * JAN 7").unwrap();
+        assert!(sun.matches(0, 9, 5, 1, 0));
+
+        let mon = CronSpec::parse("0 9 * * MON").unwrap();
+        assert!(mon.matches(0, 9, 5, 1, 1));
+    }
 }

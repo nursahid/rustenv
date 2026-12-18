@@ -1,0 +1,161 @@
+// Manages the current user's PATH environment variable (HKCU\Environment on Windows)
+// without requiring administrator privileges.
+
+use std::path::Path;
+use std::process::Command;
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+fn powershell_exe() -> &'static str {
+    if Path::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe").is_file() {
+        r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+    } else {
+        "powershell.exe"
+    }
+}
+
+pub fn normalize_entry(p: &str) -> String {
+    let trimmed = p.trim().trim_end_matches(['\\', '/']);
+    if cfg!(windows) {
+        trimmed.replace('/', "\\").to_ascii_lowercase()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+pub fn split_entries(raw: &str) -> Vec<String> {
+    let sep = if cfg!(windows) { ';' } else { ':' };
+    raw.split(sep)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+pub fn join_entries(entries: &[String]) -> String {
+    let sep = if cfg!(windows) { ";" } else { ":" };
+    entries.join(sep)
+}
+
+pub fn contains_dir(entries: &[String], dir: &Path) -> bool {
+    let target = normalize_entry(&dir.display().to_string());
+    if target.is_empty() {
+        return false;
+    }
+    entries.iter().any(|e| normalize_entry(e) == target)
+}
+
+pub fn add_entry(entries: &[String], dir: &Path) -> Vec<String> {
+    let mut out = entries.to_vec();
+    if !contains_dir(&out, dir) {
+        out.push(dir.display().to_string());
+    }
+    out
+}
+
+pub fn remove_entry(entries: &[String], dir: &Path) -> Vec<String> {
+    let target = normalize_entry(&dir.display().to_string());
+    entries
+        .iter()
+        .filter(|e| normalize_entry(e) != target)
+        .cloned()
+        .collect()
+}
+
+/// Read the current user's persistent PATH entries.
+pub fn list_user_path() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new(powershell_exe());
+        cmd.args([
+            "-NoProfile",
+            "-Command",
+            "[Environment]::GetEnvironmentVariable('Path','User')",
+        ]);
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        if let Ok(out) = cmd.output() {
+            if out.status.success() {
+                let raw = String::from_utf8_lossy(&out.stdout);
+                return split_entries(raw.trim());
+            }
+        }
+        Vec::new()
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::var("PATH")
+            .map(|v| split_entries(&v))
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(windows)]
+fn write_user_path(new_path: &str) -> Result<(), String> {
+    let escaped = new_path.replace('\'', "''");
+    let script = format!(
+        "[Environment]::SetEnvironmentVariable('Path', '{}', 'User')",
+        escaped
+    );
+    let mut cmd = Command::new(powershell_exe());
+    cmd.args(["-NoProfile", "-Command", &script]);
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let out = cmd
+        .output()
+        .map_err(|e| format!("failed to update User PATH: {}", e))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if err.is_empty() {
+            "could not update User PATH".to_string()
+        } else {
+            err
+        })
+    }
+}
+
+/// Add `dir` to the user's persistent PATH (idempotent) and return the updated list.
+pub fn add_to_user_env(dir: &Path) -> Result<Vec<String>, String> {
+    let current = list_user_path();
+    if contains_dir(&current, dir) {
+        return Ok(current);
+    }
+    let updated = add_entry(&current, dir);
+    #[cfg(windows)]
+    write_user_path(&join_entries(&updated))?;
+    Ok(updated)
+}
+
+/// Remove `dir` from the user's persistent PATH and return the updated list.
+pub fn remove_from_user_env(dir: &Path) -> Result<Vec<String>, String> {
+    let current = list_user_path();
+    let updated = remove_entry(&current, dir);
+    #[cfg(windows)]
+    write_user_path(&join_entries(&updated))?;
+    Ok(updated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    #[test]
+    fn add_and_remove_entries_are_idempotent_and_case_insensitive_on_windows() {
+        let base = vec![r"C:\Tools\bin".to_string()];
+        let dir = PathBuf::from(r"F:\rust-projects\rustenv\data\php\bin");
+        let after_add = add_entry(&base, &dir);
+        assert_eq!(after_add.len(), 2);
+        assert!(contains_dir(&after_add, &dir));
+
+        // Adding again with trailing slash does not duplicate
+        let dup = add_entry(&after_add, Path::new(r"f:\rust-projects\rustenv\data\php\bin\"));
+        assert_eq!(dup.len(), 2);
+
+        let after_rm = remove_entry(&dup, &dir);
+        assert_eq!(after_rm, base);
+    }
+}

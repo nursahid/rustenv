@@ -15,6 +15,11 @@
 #define MyAppVersion "0.1.0"
 #define MyAppPublisher "Nur Sahid, S.P, M.Kom."
 #define MyAppExeName "rustenv.exe"
+#ifdef BundleAll
+  #define MyInstallerSuffix "-full"
+#else
+  #define MyInstallerSuffix ""
+#endif
 
 [Setup]
 ; A fixed identity for this program, so a later version upgrades the same
@@ -34,11 +39,12 @@ DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=distribution
-OutputBaseFilename=RustEnv-Setup-{#MyAppVersion}
+OutputBaseFilename=RustEnv-Setup-{#MyAppVersion}{#MyInstallerSuffix}
 SetupIconFile=assets\brand\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
-Compression=lzma2/max
-SolidCompression=yes
+Compression=lzma2/fast
+SolidCompression=no
+LZMANumBlockThreads=4
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -65,23 +71,26 @@ Name: "{app}\data\rust\bin"
 [Files]
 Source: "target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
-; Whatever is already in a bin folder travels with the installer: today that is
-; the one-line launcher the panel writes there (start-nginx.cmd and friends).
-; No service program is bundled — none was ever downloaded on the build machine
-; — so the folders arrive ready but empty apart from those launchers.
-Source: "data\nginx\bin\*"; DestDir: "{app}\data\nginx\bin"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "data\php\bin\*"; DestDir: "{app}\data\php\bin"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "data\mysql\bin\*"; DestDir: "{app}\data\mysql\bin"; Flags: ignoreversion skipifsourcedoesntexist
-Source: "data\rust\bin\*"; DestDir: "{app}\data\rust\bin"; Flags: ignoreversion skipifsourcedoesntexist
+#ifdef BundleAll
+; Optional full offline build: includes local service binaries and models.
+Source: "data\*"; DestDir: "{app}\data"; Excludes: "*.log,*.err,*.pid,mariadb\data\*"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+#else
+; Default lean installer: ships only lightweight certs, vhosts, and default sites.
+; Service binaries (Web Stack, Data & cache, Local AI) and the default llama.cpp
+; GGUF model are installed/downloaded on demand when you click Start / Start all.
+Source: "data\certs\*"; DestDir: "{app}\data\certs"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "data\nginx\common\*"; DestDir: "{app}\data\nginx\common"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+#endif
+Source: "www\*"; DestDir: "{app}\www"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 
 ; The plain-text note that sits beside the installer, kept with the installed
 ; copy too so the bin folders explain themselves.
 Source: "distribution\README.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
-Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#MyAppName}}"; Flags: nowait postinstall skipifsilent

@@ -1,17 +1,16 @@
-// Every managed service keeps its own folder under `data/`: a `bin` folder for
-// the program, beside the config file and the logs. On start the panel makes
-// sure that folder exists and leaves a launcher in it, the way the original
-// keeps a `start-<id>.cmd` beside each program.
+// Every managed service keeps its own folder under the project's `data/` directory:
+// `<bins_dir>/<id>/bin/<exe>`, beside its config file and logs.
 //
-// A folder and a launcher are not a program. So the panel counts three states
-// apart and never calls a launcher an installed binary.
+// Resolution is strictly local to RustEnv's configured binaries folder — never
+// reading from external folders like FlyEnv or system PATH — so the packaged
+// app and Inno Setup installer remain completely self-contained.
 
 use crate::model::{Service, SvcLink};
 use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum State {
-    /// The program file itself is in the bin folder.
+    /// The program file itself is in `<bins_dir>/<id>/bin/`.
     Ready,
     /// The folder and the launcher are there; the program is not.
     Launcher,
@@ -40,11 +39,14 @@ fn dir_of(s: &Service) -> PathBuf {
 }
 
 fn exe_name(s: &Service) -> String {
+    if !s.exe.is_empty() {
+        return s.exe.clone();
+    }
     let stem = Path::new(&s.bin_path)
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| s.id.clone());
-    if cfg!(windows) {
+    if cfg!(windows) && !stem.contains('.') {
         format!("{}.exe", stem)
     } else {
         stem
@@ -55,13 +57,25 @@ fn launcher(s: &Service) -> PathBuf {
     dir_of(s).join(format!("start-{}.cmd", s.id))
 }
 
+/// Resolve the executable strictly inside RustEnv's own `<bins_dir>/<id>/bin/` folder.
+pub fn resolve_program(s: &Service) -> Option<PathBuf> {
+    if s.link != SvcLink::Detail {
+        return None;
+    }
+    let local = dir_of(s).join(exe_name(s));
+    if local.is_file() {
+        Some(local)
+    } else {
+        None
+    }
+}
+
 /// What sits in this service's bin folder right now.
 pub fn state(s: &Service) -> State {
     if s.link != SvcLink::Detail {
         return State::Page;
     }
-    let dir = dir_of(s);
-    if dir.join(exe_name(s)).is_file() || dir.join(&s.id).is_file() {
+    if resolve_program(s).is_some() {
         return State::Ready;
     }
     if launcher(s).is_file() {
@@ -70,8 +84,7 @@ pub fn state(s: &Service) -> State {
     State::Missing
 }
 
-/// The folder this service's program belongs in. The install step shows this
-/// path and can open it, so a person can put the real program there.
+/// The folder this service's program belongs in.
 pub fn folder(s: &Service) -> PathBuf {
     dir_of(s)
 }
@@ -81,8 +94,12 @@ pub fn program_name(s: &Service) -> String {
     exe_name(s)
 }
 
-/// The launcher the panel leaves in the bin folder. It runs the program that
-/// belongs beside it, so dropping the real file in makes it work.
+/// Full path to the service executable inside its bin folder.
+pub fn program_path(s: &Service) -> PathBuf {
+    dir_of(s).join(exe_name(s))
+}
+
+/// The launcher the panel leaves in the bin folder.
 pub fn launcher_text(s: &Service) -> String {
     format!(
         "@echo off\r\nrem RustEnv launcher for {name}\r\nrem Put the {name} program in this folder as {exe}, then run this file.\r\nsetlocal\r\nchcp 65001 >NUL\r\n\"%~dp0{exe}\" %*\r\n",
@@ -91,9 +108,27 @@ pub fn launcher_text(s: &Service) -> String {
     )
 }
 
-/// Make sure every service has its bin folder and a launcher in it. Writes
-/// only what is missing, so calling it on every start changes nothing after
-/// the first one. Returns (folders made or already there, launchers written).
+/// Ensure a single service has its bin folder and an up-to-date launcher.
+pub fn prepare_one(s: &Service) -> bool {
+    if s.link != SvcLink::Detail {
+        return false;
+    }
+    let dir = dir_of(s);
+    let _ = std::fs::create_dir_all(&dir);
+    let f = launcher(s);
+    let expected = launcher_text(s);
+    let needs_write = match std::fs::read_to_string(&f) {
+        Ok(existing) => existing != expected,
+        Err(_) => true,
+    };
+    if needs_write {
+        std::fs::write(&f, expected).is_ok()
+    } else {
+        false
+    }
+}
+
+/// Make sure every service has its bin folder and an up-to-date launcher in it.
 pub fn prepare(services: &[Service]) -> (usize, usize) {
     let mut folders = 0;
     let mut written = 0;
@@ -105,15 +140,14 @@ pub fn prepare(services: &[Service]) -> (usize, usize) {
         if std::fs::create_dir_all(&dir).is_ok() {
             folders += 1;
         }
-        let f = launcher(s);
-        if !f.is_file() && std::fs::write(&f, launcher_text(s)).is_ok() {
+        if prepare_one(s) {
             written += 1;
         }
     }
     (folders, written)
 }
 
-/// The three counts the Tools page shows.
+/// The four counts the Tools page shows.
 pub fn tally(states: &[State]) -> (usize, usize, usize, usize) {
     let mut ready = 0;
     let mut launcher_only = 0;

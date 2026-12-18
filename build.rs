@@ -1,10 +1,12 @@
 // Picks one UI font for the app and copies it into the build folder so it can
 // be compiled into the executable with include_bytes!.
 //
-// Search order: a font the person drops into app/assets/fonts, OpenSans where
-// Windows keeps installed fonts, the humanist sans that ships beside this
-// project, and finally the system UI font. If nothing is found the app keeps
-// egui's built-in font, so the build never fails over a font.
+// Search order (repo-local, OFL-redistributable fonts only):
+// 1. assets/fonts/OpenSans-Regular.ttf
+// 2. assets/OpenSans-Regular.ttf
+// 3. assets/fonts/IBMPlexSans-Regular.ttf (bundled SIL OFL 1.1)
+// If nothing is found the app keeps egui's built-in font, so the build never
+// fails over a font and never redistributes proprietary system fonts.
 
 use std::path::PathBuf;
 
@@ -12,34 +14,14 @@ fn main() {
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap_or_else(|_| ".".to_string()));
     let man = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap_or_else(|_| ".".to_string()));
 
-    let mut wanted: Vec<PathBuf> = Vec::new();
+    let wanted: Vec<PathBuf> = vec![
+        man.join("assets").join("fonts").join("OpenSans-Regular.ttf"),
+        man.join("assets").join("OpenSans-Regular.ttf"),
+        man.join("assets").join("fonts").join("IBMPlexSans-Regular.ttf"),
+    ];
 
-    // 1. a font the person put next to the code
-    wanted.push(man.join("assets").join("fonts").join("OpenSans-Regular.ttf"));
-    wanted.push(man.join("assets").join("OpenSans-Regular.ttf"));
-
-    // 2. OpenSans where Windows installs fonts for the current user and for all
-    if let Ok(local) = std::env::var("LOCALAPPDATA") {
-        wanted.push(
-            PathBuf::from(&local)
-                .join("Microsoft")
-                .join("Windows")
-                .join("Fonts")
-                .join("OpenSans-Regular.ttf"),
-        );
-    }
-    if let Ok(win) = std::env::var("WINDIR") {
-        wanted.push(PathBuf::from(&win).join("Fonts").join("OpenSans-Regular.ttf"));
-    }
-
-    // 3. the humanist sans kept beside this project, as a stand-in
-    wanted.push(PathBuf::from(
-        "F:/rust-testing/rustmin-server/crates/slopp/assets/fonts/IBMPlexSans-Regular.ttf",
-    ));
-
-    // 4. the font Windows itself draws its menus with
-    if let Ok(win) = std::env::var("WINDIR") {
-        wanted.push(PathBuf::from(&win).join("Fonts").join("segoeui.ttf"));
+    for candidate in &wanted {
+        println!("cargo:rerun-if-changed={}", candidate.display());
     }
 
     let mut picked: Option<(PathBuf, Vec<u8>)> = None;

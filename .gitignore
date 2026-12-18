@@ -1,3 +1,17 @@
 target/
-iscc.log
+docs/
+*.log
+*.err
+*.pid
 distribution/
+shots/
+checks/
+New folder/
+.vscode/
+data/*/bin/
+data/*/data/
+data/*/share/
+data/*/logs/
+data/*/models/
+data/certs/
+

@@ -45,7 +45,7 @@ pub fn install_fonts(ctx: &egui::Context) {
     }
     let mut defs = FontDefinitions::default();
     defs.font_data
-        .insert("ui-sans".to_owned(), FontData::from_static(UI_FONT).into());
+        .insert("ui-sans".to_owned(), FontData::from_static(UI_FONT));
     defs.families
         .entry(FontFamily::Proportional)
         .or_default()
@@ -53,8 +53,25 @@ pub fn install_fonts(ctx: &egui::Context) {
     ctx.set_fonts(defs);
 }
 
-pub fn apply(ctx: &egui::Context, pal: &Pal) {
-    let mut style = (*ctx.style()).clone();
+pub fn apply(ctx: &egui::Context, pal: &Pal, light: bool) {
+    let theme_pref = if light {
+        egui::ThemePreference::Light
+    } else {
+        egui::ThemePreference::Dark
+    };
+    let theme_slot = if light {
+        egui::Theme::Light
+    } else {
+        egui::Theme::Dark
+    };
+    ctx.set_theme(theme_pref);
+
+    let mut style = (*ctx.style_of(theme_slot)).clone();
+    style.visuals = if light {
+        egui::Visuals::light()
+    } else {
+        egui::Visuals::dark()
+    };
 
     style.spacing.item_spacing = Vec2::new(SP2 + 2.0, SP2 - 1.0);
     style.spacing.button_padding = Vec2::new(SP3 + 2.0, 6.0);
@@ -63,7 +80,7 @@ pub fn apply(ctx: &egui::Context, pal: &Pal) {
 
     // Always-visible, chunky scroll bars: a long page must never look cut off.
     let mut scroll = egui::style::ScrollStyle::solid();
-    scroll.bar_width = 11.0;
+    scroll.bar_width = 10.0;
     scroll.handle_min_length = 30.0;
     scroll.bar_inner_margin = 4.0;
     scroll.bar_outer_margin = 2.0;
@@ -71,25 +88,45 @@ pub fn apply(ctx: &egui::Context, pal: &Pal) {
 
     style.visuals.panel_fill = pal.bg;
     style.visuals.window_fill = pal.panel;
+    style.visuals.window_stroke = Stroke::new(1.0_f32, pal.border);
     style.visuals.extreme_bg_color = pal.bg;
     style.visuals.faint_bg_color = pal.card2;
     style.visuals.override_text_color = Some(pal.text);
+    style.visuals.hyperlink_color = pal.accent;
 
     let w = &mut style.visuals.widgets;
-    w.noninteractive.bg_stroke = Stroke::new(1.0, pal.border);
+    w.noninteractive.bg_fill = pal.card;
+    w.noninteractive.weak_bg_fill = pal.card;
+    w.noninteractive.bg_stroke = Stroke::new(1.0_f32, pal.border);
+    w.noninteractive.fg_stroke = Stroke::new(1.0_f32, pal.text);
     w.noninteractive.rounding = Rounding::same(RADIUS_SM);
+
     w.inactive.bg_fill = pal.card2;
     w.inactive.weak_bg_fill = pal.card2;
+    w.inactive.bg_stroke = Stroke::new(1.0_f32, pal.border);
+    w.inactive.fg_stroke = Stroke::new(1.0_f32, pal.text);
     w.inactive.rounding = Rounding::same(RADIUS_SM);
+
     w.hovered.bg_fill = pal.card2;
     w.hovered.weak_bg_fill = pal.border;
-    w.hovered.bg_stroke = Stroke::new(1.0, pal.accent.gamma_multiply(0.6));
+    w.hovered.bg_stroke = Stroke::new(1.0_f32, pal.accent.gamma_multiply(0.7));
+    w.hovered.fg_stroke = Stroke::new(1.0_f32, pal.text);
     w.hovered.rounding = Rounding::same(RADIUS_SM);
+
     w.active.bg_fill = pal.accent;
     w.active.weak_bg_fill = pal.accent;
+    w.active.bg_stroke = Stroke::new(1.0_f32, pal.accent);
+    w.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
     w.active.rounding = Rounding::same(RADIUS_SM);
+
+    w.open.bg_fill = pal.card2;
+    w.open.weak_bg_fill = pal.card2;
+    w.open.bg_stroke = Stroke::new(1.0_f32, pal.accent.gamma_multiply(0.6));
+    w.open.fg_stroke = Stroke::new(1.0_f32, pal.text);
+    w.open.rounding = Rounding::same(RADIUS_SM);
+
     style.visuals.selection.bg_fill = pal.accent.gamma_multiply(0.45);
-    style.visuals.selection.stroke = Stroke::new(1.0, pal.text);
+    style.visuals.selection.stroke = Stroke::new(1.0_f32, pal.text);
     style.visuals.window_rounding = Rounding::same(RADIUS_MD);
     style.visuals.menu_rounding = Rounding::same(RADIUS_SM);
     style.visuals.window_shadow = egui::epaint::Shadow {
@@ -100,13 +137,23 @@ pub fn apply(ctx: &egui::Context, pal: &Pal) {
     };
     style.visuals.popup_shadow = style.visuals.window_shadow;
 
-    style.text_styles.insert(TextStyle::Small, FontId::proportional(TEXT_XS));
-    style.text_styles.insert(TextStyle::Body, FontId::proportional(TEXT_BASE));
-    style.text_styles.insert(TextStyle::Button, FontId::proportional(TEXT_SM + 0.5));
-    style.text_styles.insert(TextStyle::Heading, FontId::proportional(TEXT_XL));
-    style.text_styles.insert(TextStyle::Monospace, FontId::monospace(TEXT_SM - 0.5));
+    style
+        .text_styles
+        .insert(TextStyle::Small, FontId::proportional(TEXT_XS));
+    style
+        .text_styles
+        .insert(TextStyle::Body, FontId::proportional(TEXT_BASE));
+    style
+        .text_styles
+        .insert(TextStyle::Button, FontId::proportional(TEXT_SM + 0.5));
+    style
+        .text_styles
+        .insert(TextStyle::Heading, FontId::proportional(TEXT_XL));
+    style
+        .text_styles
+        .insert(TextStyle::Monospace, FontId::monospace(TEXT_SM - 0.5));
 
-    ctx.set_style(style);
+    ctx.set_style_of(theme_slot, style);
 }
 
 /// The chat surface has its own colours, taken from the chat design this

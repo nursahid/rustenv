@@ -1,0 +1,466 @@
+// Real process manager for local services (Fase 3).
+//
+// Spawns actual executables from `<bins_dir>/<id>/bin/<exe>`, captures
+// stdout/stderr into `data/<id>/logs/<id>.log`, tracks real OS PIDs, and
+// detects exited children via `try_wait()`.
+//
+// For CLI toolchains (port == 0 in Lang/Other/AiCode, such as Rust/cargo.exe),
+// verifies the binary via `--version` and tracks an active toolchain session.
+
+use crate::bins;
+use crate::model::{Group, Service};
+use std::collections::{HashMap, HashSet};
+use std::fs::OpenOptions;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt;
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+use std::net::{SocketAddr, TcpStream};
+use std::time::Duration;
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+pub struct ProcessManager {
+    children: HashMap<String, Child>,
+    active_toolchains: HashSet<String>,
+}
+
+impl Default for ProcessManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn is_cli_toolchain(s: &Service) -> bool {
+    s.port == 0 && matches!(s.group, Group::Lang | Group::Other | Group::AiCode)
+}
+
+impl ProcessManager {
+    pub fn new() -> Self {
+        Self {
+            children: HashMap::new(),
+            active_toolchains: HashSet::new(),
+        }
+    }
+
+    /// Spawn the real service executable (or activate a verified CLI toolchain).
+    /// Returns the real OS PID on success.
+    pub fn start(&mut self, s: &Service) -> Result<u32, String> {
+        let exe = bins::program_path(s);
+        if !exe.is_file() {
+            return Err(format!(
+                "program '{}' not found in {}",
+                bins::program_name(s),
+                bins::folder(s).display()
+            ));
+        }
+
+        let log_path = Path::new(&s.log_path);
+        if let Some(parent) = log_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+
+        // CLI toolchains (e.g. Rust cargo.exe, Go, Node, Python, Git) are not
+        // background daemons: verify the binary runs cleanly with `--version`
+        // and mark the toolchain active until Stopped.
+        if is_cli_toolchain(s) {
+            let ver_arg = if s.id == "golang" { "version" } else { "--version" };
+            let mut cmd = build_base_command(&exe);
+            cmd.arg(ver_arg).stdin(Stdio::null());
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            let out = cmd
+                .output()
+                .map_err(|e| format!("failed to run {}: {}", exe.display(), e))?;
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(format!(
+                    "{} check failed: {}",
+                    s.name,
+                    if err.is_empty() { "non-zero exit" } else { &err }
+                ));
+            }
+            let ver_line = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .next()
+                .unwrap_or("ready")
+                .trim()
+                .to_string();
+            if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(log_path) {
+                let _ = writeln!(f, "toolchain active: {}", ver_line);
+            }
+            self.active_toolchains.insert(s.id.clone());
+            return Ok(std::process::id());
+        }
+
+        if let Some(child) = self.children.get_mut(&s.id) {
+            if child.try_wait().ok().flatten().is_none() {
+                return Ok(child.id());
+            }
+        }
+
+        // If a previous RustEnv session was force-closed, an orphan copy of this
+        // exact bundled executable may still hold the port or InnoDB file lock
+        // (`ibdata1`). Clean up ONLY stale processes matching this exact exe path
+        // so external services (e.g. FlyEnv) are never touched.
+        cleanup_stale_orphan(s, &exe);
+
+        // Service-specific pre-start setup (MariaDB datadir init, Nginx conf/logs/temp).
+        prepare_service_runtime(s, &exe)?;
+
+        let log_file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(log_path)
+            .ok();
+
+        let mut cmd = build_base_command(&exe);
+        if let Some(dir) = exe.parent() {
+            cmd.current_dir(dir);
+        }
+        apply_default_args(&mut cmd, s, &exe);
+
+        if let Some(file) = log_file {
+            if let Ok(err_file) = file.try_clone() {
+                cmd.stdout(Stdio::from(file));
+                cmd.stderr(Stdio::from(err_file));
+            }
+        } else {
+            cmd.stdout(Stdio::null()).stderr(Stdio::null());
+        }
+        cmd.stdin(Stdio::null());
+
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+
+        let child = cmd
+            .spawn()
+            .map_err(|e| format!("failed to launch {}: {}", exe.display(), e))?;
+        let pid = child.id();
+        self.children.insert(s.id.clone(), child);
+        Ok(pid)
+    }
+
+    /// Terminate a tracked service process (or deactivate a CLI toolchain).
+    pub fn stop(&mut self, id: &str) -> bool {
+        if self.active_toolchains.remove(id) {
+            return true;
+        }
+        if let Some(mut child) = self.children.remove(id) {
+            #[cfg(windows)]
+            {
+                let pid = child.id();
+                let mut tk = Command::new(r"C:\Windows\System32\taskkill.exe");
+                tk.args(["/F", "/T", "/PID", &pid.to_string()])
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .creation_flags(CREATE_NO_WINDOW);
+                let _ = tk.status();
+            }
+            let _ = child.kill();
+            let _ = child.wait();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Check all tracked children and return `(service_id, exit_code)` for any that exited.
+    pub fn poll_exited(&mut self) -> Vec<(String, Option<i32>)> {
+        let mut exited = Vec::new();
+        let keys: Vec<String> = self.children.keys().cloned().collect();
+        for id in keys {
+            let done = self
+                .children
+                .get_mut(&id)
+                .and_then(|c| c.try_wait().ok().flatten());
+            if let Some(status) = done {
+                self.children.remove(&id);
+                exited.push((id, status.code()));
+            }
+        }
+        exited
+    }
+
+    pub fn is_alive(&mut self, id: &str) -> bool {
+        if self.active_toolchains.contains(id) {
+            return true;
+        }
+        if let Some(child) = self.children.get_mut(id) {
+            child.try_wait().ok().flatten().is_none()
+        } else {
+            false
+        }
+    }
+
+    pub fn stop_all(&mut self) {
+        self.active_toolchains.clear();
+        let keys: Vec<String> = self.children.keys().cloned().collect();
+        for id in keys {
+            self.stop(&id);
+        }
+    }
+}
+
+impl Drop for ProcessManager {
+    fn drop(&mut self) {
+        self.stop_all();
+    }
+}
+
+fn is_port_in_use(port: u16) -> bool {
+    if port == 0 {
+        return false;
+    }
+    let addr = SocketAddr::from(([127, 0, 0, 1], port));
+    TcpStream::connect_timeout(&addr, Duration::from_millis(60)).is_ok()
+}
+
+#[cfg(windows)]
+fn is_mariadb_ibdata_locked(exe: &Path) -> bool {
+    let Some(bin_dir) = exe.parent() else { return false };
+    let Some(svc_root) = bin_dir.parent() else { return false };
+    let ibdata = svc_root.join("data").join("ibdata1");
+    if !ibdata.is_file() {
+        return false;
+    }
+    OpenOptions::new()
+        .read(true)
+        .write(true)
+        .share_mode(0)
+        .open(&ibdata)
+        .is_err()
+}
+
+#[cfg(not(windows))]
+fn is_mariadb_ibdata_locked(_exe: &Path) -> bool {
+    false
+}
+
+#[cfg(windows)]
+fn terminate_stale_owned_process(exe: &Path) {
+    let Some(exe_name) = exe.file_name().and_then(|n| n.to_str()) else {
+        return;
+    };
+    let canonical = std::fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
+    let target = canonical
+        .to_string_lossy()
+        .trim_start_matches(r"\\?\")
+        .replace('\'', "''");
+    let filter_name = exe_name.replace('\'', "''");
+    let script = format!(
+        "Get-CimInstance Win32_Process -Filter \"Name='{}'\" -ErrorAction SilentlyContinue | Where-Object {{ $_.ExecutablePath -and $_.ExecutablePath.Equals('{}', [System.StringComparison]::OrdinalIgnoreCase) }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }}",
+        filter_name, target
+    );
+    let mut ps = Command::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe");
+    ps.args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW);
+    let _ = ps.status();
+}
+
+#[cfg(not(windows))]
+fn terminate_stale_owned_process(_exe: &Path) {}
+
+fn cleanup_stale_orphan(s: &Service, exe: &Path) {
+    let locked_mariadb = s.id == "mariadb" && is_mariadb_ibdata_locked(exe);
+    let port_busy = is_port_in_use(s.port);
+    if !locked_mariadb && !port_busy {
+        return;
+    }
+    terminate_stale_owned_process(exe);
+    for _ in 0..15 {
+        let still_locked = s.id == "mariadb" && is_mariadb_ibdata_locked(exe);
+        let still_busy = is_port_in_use(s.port);
+        if !still_locked && !still_busy {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn build_base_command(exe: &Path) -> Command {
+    if cfg!(windows)
+        && exe
+            .extension()
+            .map(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"))
+            .unwrap_or(false)
+    {
+        let mut c = Command::new("cmd.exe");
+        c.arg("/C").arg(exe);
+        c
+    } else {
+        Command::new(exe)
+    }
+}
+
+fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
+    let bin_dir = exe.parent().unwrap_or_else(|| Path::new("."));
+    let svc_root = bin_dir.parent().unwrap_or(bin_dir);
+    match s.id.as_str() {
+        "mariadb" => {
+            let data_dir = svc_root.join("data");
+            if !data_dir.join("mysql").is_dir() {
+                let _ = std::fs::create_dir_all(&data_dir);
+                let init_exe = bin_dir.join("mariadb-install-db.exe");
+                if init_exe.is_file() {
+                    let mut c = Command::new(&init_exe);
+                    c.arg(format!("--datadir={}", data_dir.display()));
+                    c.current_dir(bin_dir);
+                    #[cfg(windows)]
+                    c.creation_flags(CREATE_NO_WINDOW);
+                    let out = c
+                        .output()
+                        .map_err(|e| format!("mariadb-install-db failed: {}", e))?;
+                    if !out.status.success() {
+                        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                        return Err(format!("MariaDB init failed: {}", err));
+                    }
+                }
+            }
+        }
+        "nginx" => {
+            let _ = std::fs::create_dir_all(bin_dir.join("logs"));
+            let _ = std::fs::create_dir_all(bin_dir.join("temp"));
+            let vhost_dir = svc_root.join("common").join("conf").join("vhost");
+            let _ = std::fs::create_dir_all(&vhost_dir);
+            let conf_path = nginx_runtime_conf_path(svc_root);
+            if let Some(p) = conf_path.parent() {
+                let _ = std::fs::create_dir_all(p);
+            }
+            let mime_types = bin_dir
+                .join("conf")
+                .join("mime.types")
+                .display()
+                .to_string()
+                .replace('\\', "/");
+            let vhost_glob = vhost_dir
+                .join("*.conf")
+                .display()
+                .to_string()
+                .replace('\\', "/");
+            let html_dir = bin_dir
+                .join("html")
+                .display()
+                .to_string()
+                .replace('\\', "/");
+            let conf = format!(
+                "worker_processes 1;\n\
+                 pid logs/nginx.pid;\n\
+                 error_log logs/error.log;\n\
+                 events {{\n\
+                     worker_connections 1024;\n\
+                 }}\n\
+                 http {{\n\
+                     include \"{mime}\";\n\
+                     default_type application/octet-stream;\n\
+                     sendfile on;\n\
+                     keepalive_timeout 65;\n\
+                     include \"{vhost}\";\n\
+                     server {{\n\
+                         listen 80 default_server;\n\
+                         server_name localhost;\n\
+                         root \"{html}\";\n\
+                         index index.html index.htm;\n\
+                     }}\n\
+                 }}\n",
+                mime = mime_types,
+                vhost = vhost_glob,
+                html = html_dir,
+            );
+            std::fs::write(&conf_path, conf)
+                .map_err(|e| format!("failed to write nginx runtime config: {}", e))?;
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn nginx_runtime_conf_path(svc_root: &Path) -> PathBuf {
+    svc_root.join("common").join("conf").join("nginx-runtime.conf")
+}
+
+fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
+    let bin_dir = exe.parent().unwrap_or_else(|| Path::new("."));
+    let svc_root = bin_dir.parent().unwrap_or(bin_dir);
+    match s.id.as_str() {
+        "nginx" => {
+            let conf_path = nginx_runtime_conf_path(svc_root);
+            cmd.arg("-p")
+                .arg(bin_dir)
+                .arg("-c")
+                .arg(conf_path)
+                .args(["-g", "daemon off;"]);
+        }
+        "mariadb" => {
+            let data_dir = svc_root.join("data");
+            cmd.arg(format!("--basedir={}", svc_root.display()))
+                .arg(format!("--datadir={}", data_dir.display()))
+                .arg(format!("--port={}", s.port))
+                .arg("--bind-address=127.0.0.1")
+                .arg("--console");
+        }
+        "php" => {
+            if cfg!(windows) && s.port != 0 {
+                cmd.env("PHP_FCGI_MAX_REQUESTS", "0");
+                cmd.args(["-b", &format!("127.0.0.1:{}", s.port)]);
+            }
+        }
+        "ollama" => {
+            cmd.arg("serve");
+        }
+        "redis" => {
+            if Path::new(&s.cfg_path).is_file() {
+                cmd.arg(&s.cfg_path);
+            } else if s.port != 0 {
+                cmd.args(["--port", &s.port.to_string()]);
+            }
+        }
+        "llamacpp" if s.port != 0 => {
+            if let Some(model_path) = find_llamacpp_gguf(s) {
+                cmd.arg("-m").arg(model_path);
+            }
+            cmd.args([
+                "--host",
+                "127.0.0.1",
+                "--port",
+                &s.port.to_string(),
+                "-c",
+                "2048",
+                "--threads",
+                "4",
+            ]);
+        }
+        _ => {}
+    }
+}
+
+fn find_llamacpp_gguf(s: &Service) -> Option<PathBuf> {
+    let bin_dir = bins::folder(s);
+    let models_dir = bin_dir.parent()?.join("models");
+    let preferred = models_dir.join("qwen2.5-0.5b-instruct-q4_k_m.gguf");
+    if preferred.is_file() {
+        return Some(preferred);
+    }
+    if let Ok(entries) = std::fs::read_dir(&models_dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_file()
+                && p.extension()
+                    .map(|e| e.eq_ignore_ascii_case("gguf"))
+                    .unwrap_or(false)
+            {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
