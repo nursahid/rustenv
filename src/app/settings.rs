@@ -78,7 +78,7 @@ fn sanitize(s: &str) -> String {
 impl App {
     pub fn serialize_settings(&self) -> String {
         let mut body = format!(
-            "lang={}\nlight={}\ntitle_color={}\nmodels_ollama={}\nmodels_llamacpp={}\nsetup_root={}\nbins_dir={}\nproxy_host={}\nproxy_port={}\nautostart={}\nchat_provider={}\nchat_model={}\n",
+            "lang={}\nlight={}\ntitle_color={}\nmodels_ollama={}\nmodels_llamacpp={}\nsetup_root={}\nbins_dir={}\nproxy_host={}\nproxy_port={}\nautostart={}\nflyenv_prompted={}\nchat_provider={}\nchat_model={}\n",
             self.setup_lang,
             self.light,
             self.title_color,
@@ -89,6 +89,7 @@ impl App {
             sanitize(&self.setup_proxy_host),
             sanitize(&self.setup_proxy_port),
             self.setup_autostart,
+            self.flyenv_prompted,
             sanitize(&self.chat_provider),
             sanitize(&self.chat_model),
         );
@@ -203,6 +204,7 @@ impl App {
                     }
                 }
                 "autostart" => self.setup_autostart = val == "true",
+                "flyenv_prompted" => self.flyenv_prompted = val == "true",
                 "chat_provider" => {
                     if !val.is_empty() {
                         self.chat_provider = val.to_string();

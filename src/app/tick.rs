@@ -443,5 +443,27 @@ impl App {
                 }
             }
         }
+
+        // 11. Poll background FlyEnv folder migration worker.
+        if let Some(rx) = self.flyenv_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(summary)) => {
+                    self.flyenv_busy = false;
+                    self.add_app_log(LogLevel::Info, &summary);
+                    self.toast(&summary);
+                }
+                Ok(Err(err)) => {
+                    self.flyenv_busy = false;
+                    self.add_app_log(LogLevel::Error, &err);
+                    self.toast(&err);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.flyenv_rx = Some(rx);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.flyenv_busy = false;
+                }
+            }
+        }
     }
 }

@@ -737,21 +737,26 @@ impl App {
                             .color(pal.muted),
                     );
                 });
+                let mut autostart_changed = false;
                 setup_card(ui, &pal, if ind { "Saat mulai" } else { "Startup" }, |ui| {
                     if ui
                         .checkbox(
                             &mut self.setup_autostart,
                             if ind {
-                                "Jalankan kembali layanan siap pakai yang terakhir berjalan saat RustEnv ditutup"
+                                "Auto-start saat login Windows, tampilkan ikon System Tray & jalankan kembali layanan aktif"
                             } else {
-                                "Restart ready services that were running when RustEnv last closed"
+                                "Auto-start on Windows login, show System Tray icon & restart last active services"
                             },
                         )
                         .changed()
                     {
+                        autostart_changed = true;
                         save = true;
                     }
                 });
+                if autostart_changed {
+                    self.sync_tray_visibility();
+                }
                 setup_card(ui, &pal, if ind { "Bahasa" } else { "Language" }, |ui| {
                     let langs = ["English", "Bahasa Indonesia"];
                     let before = self.setup_lang;
@@ -777,6 +782,69 @@ impl App {
                         save = true;
                     }
                 });
+                let mut scan_flyenv = false;
+                setup_card(
+                    ui,
+                    &pal,
+                    if ind {
+                        "Impor dari FlyEnv"
+                    } else {
+                        "Import from FlyEnv"
+                    },
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(if ind {
+                                    "Deteksi situs, folder proyek, data database kompatibel, model Ollama, dan setelan AI dari FlyEnv."
+                                } else {
+                                    "Detect sites, project folders, compatible database data, Ollama models, and AI defaults from FlyEnv."
+                                })
+                                .size(13.0)
+                                .color(pal.muted),
+                            );
+                        });
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if self.flyenv_busy {
+                                ui.spinner();
+                                ui.label(
+                                    RichText::new(if ind {
+                                        "Memindahkan folder FlyEnv…"
+                                    } else {
+                                        "Transferring FlyEnv folders…"
+                                    })
+                                    .size(12.6)
+                                    .color(pal.warn),
+                                );
+                            } else if ghost_button(
+                                ui,
+                                &pal,
+                                if ind {
+                                    "Pindai & Impor FlyEnv"
+                                } else {
+                                    "Scan & Import FlyEnv"
+                                },
+                            )
+                            .clicked()
+                            {
+                                scan_flyenv = true;
+                            }
+                        });
+                    },
+                );
+                if scan_flyenv {
+                    if let Some(root) = crate::infra::flyenv::detect_flyenv_root() {
+                        let scan = crate::infra::flyenv::scan_flyenv(&root);
+                        if scan.has_anything() {
+                            self.flyenv_scan = Some(scan);
+                            self.flyenv_modal = true;
+                        } else {
+                            self.toast("FlyEnv folder found, but no importable items detected");
+                        }
+                    } else {
+                        self.toast("FlyEnv data folder not found on this computer");
+                    }
+                }
                 setup_card(ui, &pal, if ind { "Pembaruan" } else { "Updates" }, |ui| {
                     ui.horizontal(|ui| {
                         pill(

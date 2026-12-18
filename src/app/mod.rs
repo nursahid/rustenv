@@ -333,6 +333,15 @@ pub struct App {
     pub sqlweb_url_draft: String,
     pub scaffold_rx: Option<Receiver<Result<String, String>>>,
     pub browse_rx: Option<Receiver<Option<String>>>,
+    pub flyenv_modal: bool,
+    pub flyenv_scan: Option<crate::infra::flyenv::FlyEnvScan>,
+    pub flyenv_imp_sites: bool,
+    pub flyenv_imp_db: bool,
+    pub flyenv_imp_ollama: bool,
+    pub flyenv_move_folders: bool,
+    pub flyenv_busy: bool,
+    pub flyenv_rx: Option<Receiver<Result<String, String>>>,
+    pub flyenv_prompted: bool,
     pub installing: HashSet<String>,
     pub auto_start_after_install: HashSet<String>,
     pub install_status: HashMap<String, (String, Option<f32>)>,
@@ -467,11 +476,6 @@ impl App {
             None,
         ));
 
-        let tray = if shot.is_none() {
-            crate::infra::tray::TrayController::new()
-        } else {
-            None
-        };
         let mut app = App {
             pal,
             light: false,
@@ -486,12 +490,21 @@ impl App {
             installer: InstallManager::new(),
             sqlweb: crate::infra::sqlweb::SqlWebManager::new(),
             updater: crate::infra::updater::UpdateManager::new(),
-            tray,
+            tray: None,
             tray_exit_requested: false,
             hidden_to_tray: false,
             sqlweb_url_draft: String::new(),
             scaffold_rx: None,
             browse_rx: None,
+            flyenv_modal: false,
+            flyenv_scan: None,
+            flyenv_imp_sites: true,
+            flyenv_imp_db: true,
+            flyenv_imp_ollama: true,
+            flyenv_move_folders: false,
+            flyenv_busy: false,
+            flyenv_rx: None,
+            flyenv_prompted: false,
             installing: HashSet::new(),
             auto_start_after_install: HashSet::new(),
             install_status: HashMap::new(),
@@ -645,10 +658,34 @@ impl App {
         }
 
         if app.shot.is_none() {
+            app.sync_tray_visibility();
             let proxy = app.proxy_url();
             app.updater.check_now(proxy, false);
+            if !app.flyenv_prompted {
+                if let Some(root) = crate::infra::flyenv::detect_flyenv_root() {
+                    let scan = crate::infra::flyenv::scan_flyenv(&root);
+                    if scan.has_anything() {
+                        app.flyenv_scan = Some(scan);
+                        app.flyenv_modal = true;
+                        app.flyenv_prompted = true;
+                        app.save_settings();
+                    }
+                }
+            }
         }
         app
+    }
+
+    /// Show the Windows System Tray icon ONLY when Auto-start is enabled.
+    pub fn sync_tray_visibility(&mut self) {
+        if self.setup_autostart && self.shot.is_none() {
+            if self.tray.is_none() {
+                self.tray = crate::infra::tray::TrayController::new();
+            }
+        } else {
+            self.tray = None;
+            self.hidden_to_tray = false;
+        }
     }
 
     pub fn apply_bins_dir(&mut self) {
@@ -885,6 +922,7 @@ impl eframe::App for App {
                 }
                 crate::infra::tray::TrayCommand::Exit => {
                     self.tray_exit_requested = true;
+                    self.tray = None;
                     self.procs.stop_all();
                     self.sqlweb.stop();
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -944,7 +982,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.0")
+                            RichText::new("RustEnv 0.2.1")
                                 .size(12.6)
                                 .color(pal.muted),
                         );
@@ -978,6 +1016,7 @@ impl eframe::App for App {
         self.group_dialog(ctx);
         self.picker_dialog(ctx);
         self.update_dialog(ctx);
+        self.flyenv_dialog(ctx);
         self.toast_overlay(ctx);
 
         // PF-01: Repaint at full rate only when animating or awaiting async results;
@@ -988,6 +1027,7 @@ impl eframe::App for App {
             || self.sqlweb.building
             || self.updater.checking
             || self.updater.downloading
+            || self.flyenv_busy
             || self.scaffold_rx.is_some()
             || self.browse_rx.is_some()
             || self.port_scan_rx.is_some()

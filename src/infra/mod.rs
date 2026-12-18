@@ -1,5 +1,6 @@
 pub mod cron_runner;
 pub mod env_path;
+pub mod flyenv;
 pub mod installer;
 pub mod os_open;
 pub mod process;

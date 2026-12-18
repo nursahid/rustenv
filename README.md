@@ -13,6 +13,21 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ---
 
+## What's New?
+
+### v0.2.1
+- **Impor Pengaturan & Data dari FlyEnv**: Otomatis mendeteksi folder FlyEnv (`FlyEnv-Data`) untuk mengimpor situs beserta lokasi folder proyek, data database kompatibel (MariaDB, MySQL, PostgreSQL, MongoDB, Redis), model Ollama, dan setelan bawaan AI melalui dialog migrasi.
+- **Kontrol System Tray Berbasis Auto-Start**: Ikon System Tray hanya tampil saat opsi *Auto-start* dicentang di Settings; menutup jendela utama (`X`) tetap menjaga aplikasi aktif di System Tray hingga memilih **Exit**.
+- **Detektor Update GitHub**: Memeriksa rilis terbaru di `github.com/nursahid/rustenv` secara otomatis dan mengunduh pembaruan di latar belakang dengan animasi spinner minimalis setelah disetujui.
+- **Ikon Layanan FontAwesome Brands & Custom Vector**: Seluruh 47 layanan kini memiliki logo khusus (FontAwesome 6 Brands/Solid + vektor kustom Nginx, Caddy, Ollama, llama.cpp) serta padding input form yang seragam.
+
+### v0.2.0
+- **Modal Fixed-Width + Edit Site + Framework Scaffolder**: Modal tidak lagi membesar perlahan; dialog *Add/Edit Site* dilengkapi **Browse Explorer** native, filter Web Server aktif, pilihan framework (**Laravel PHP**, **Laravel Rust**, **CodeIgniter 4**), serta **Auto-SSL** & fallback port `443` otomatis.
+- **Integrasi `sql-web` Standalone**: Database management berbasis Rust (`Axum` + `React` + `SQLx`) ter-build otomatis dan membuka jendela aplikasi mandiri.
+- **Palet Tailwind CSS & Notifikasi Toastr**: Desain modern berbasis token Tailwind CSS Slate/Indigo + stack notifikasi Toastr bertumpuk.
+
+---
+
 ## Tangkapan Layar
 
 ### Home

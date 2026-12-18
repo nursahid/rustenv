@@ -1163,4 +1163,279 @@ impl App {
             self.updater.prompt_open = false;
         }
     }
+
+    pub fn flyenv_dialog(&mut self, ctx: &egui::Context) {
+        if !self.flyenv_modal {
+            return;
+        }
+        let Some(scan) = self.flyenv_scan.clone() else {
+            self.flyenv_modal = false;
+            return;
+        };
+        let pal = self.pal;
+        let ind = self.setup_lang == 1;
+        let mut open = self.flyenv_modal;
+        let mut do_import = false;
+        let mut close = false;
+
+        egui::Window::new(if ind {
+            "Impor dari FlyEnv"
+        } else {
+            "Import from FlyEnv"
+        })
+        .id(egui::Id::new("flyenv_modal_fixed"))
+        .open(&mut open)
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(false)
+        .min_width(500.0)
+        .max_width(500.0)
+        .show(ctx, |ui| {
+            ui.set_width(500.0);
+            let ink = title_ink(&pal, self.light, self.title_color);
+            if modal_header(
+                ui,
+                &pal,
+                ink,
+                if ind {
+                    "Impor pengaturan & data FlyEnv"
+                } else {
+                    "Import FlyEnv settings & data"
+                },
+            ) {
+                close = true;
+            }
+            ui.label(
+                RichText::new(format!(
+                    "{}: {}",
+                    if ind {
+                        "Folder FlyEnv terdeteksi"
+                    } else {
+                        "Detected FlyEnv folder"
+                    },
+                    scan.root.display()
+                ))
+                .size(12.6)
+                .color(pal.muted),
+            );
+            ui.add_space(10.0);
+
+            if !scan.sites.is_empty() {
+                ui.checkbox(
+                    &mut self.flyenv_imp_sites,
+                    RichText::new(format!(
+                        "{} ({} sites)",
+                        if ind {
+                            "Impor situs & lokasi folder proyek"
+                        } else {
+                            "Import sites & project folder paths"
+                        },
+                        scan.sites.len()
+                    ))
+                    .size(13.4)
+                    .strong()
+                    .color(pal.text),
+                );
+                let preview: String = scan
+                    .sites
+                    .iter()
+                    .take(5)
+                    .map(|s| s.domain.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                ui.label(
+                    RichText::new(format!("   {}", preview))
+                        .size(12.0)
+                        .color(pal.muted),
+                );
+                ui.add_space(6.0);
+            }
+
+            if !scan.db_folders.is_empty() {
+                ui.checkbox(
+                    &mut self.flyenv_imp_db,
+                    RichText::new(format!(
+                        "{} ({})",
+                        if ind {
+                            "Salin/pindahkan data database ke folder RustEnv"
+                        } else {
+                            "Transfer compatible database data folders into RustEnv"
+                        },
+                        scan.db_folders.len()
+                    ))
+                    .size(13.4)
+                    .strong()
+                    .color(pal.text),
+                );
+                for db in &scan.db_folders {
+                    ui.label(
+                        RichText::new(format!(
+                            "   {} : {} → {}",
+                            db.label,
+                            db.src.display(),
+                            db.dst.display()
+                        ))
+                        .size(11.8)
+                        .color(pal.muted),
+                    );
+                }
+                ui.add_space(6.0);
+            }
+
+            if scan.ollama_models_src.is_some() || scan.ai_provider.is_some() {
+                ui.checkbox(
+                    &mut self.flyenv_imp_ollama,
+                    RichText::new(if ind {
+                        "Impor model Ollama & setelan bawaan AI FlyEnv"
+                    } else {
+                        "Import Ollama models & FlyEnv AI defaults"
+                    })
+                    .size(13.4)
+                    .strong()
+                    .color(pal.text),
+                );
+                if let Some(ref src) = scan.ollama_models_src {
+                    ui.label(
+                        RichText::new(format!(
+                            "   Ollama models: {} → {}",
+                            src.display(),
+                            scan.ollama_models_dst.display()
+                        ))
+                        .size(11.8)
+                        .color(pal.muted),
+                    );
+                }
+                ui.add_space(6.0);
+            }
+
+            ui.separator();
+            ui.add_space(6.0);
+            ui.checkbox(
+                &mut self.flyenv_move_folders,
+                RichText::new(if ind {
+                    "Pindahkan folder (hapus sumber di FlyEnv setelah selesai)"
+                } else {
+                    "Move folders (remove source in FlyEnv after transfer)"
+                })
+                .size(12.6)
+                .color(pal.warn),
+            );
+
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if self.flyenv_busy {
+                    ui.spinner();
+                    ui.label(
+                        RichText::new(if ind {
+                            "Memindahkan data…"
+                        } else {
+                            "Migrating data…"
+                        })
+                        .size(13.0)
+                        .color(pal.warn),
+                    );
+                } else {
+                    if primary_button(
+                        ui,
+                        &pal,
+                        if ind { "Impor sekarang" } else { "Import now" },
+                        136.0,
+                    )
+                    .clicked()
+                    {
+                        do_import = true;
+                    }
+                    if ghost_button(ui, &pal, if ind { "Nanti" } else { "Later" }).clicked() {
+                        close = true;
+                    }
+                }
+            });
+        });
+
+        if do_import {
+            let mut imported_sites = 0usize;
+            if self.flyenv_imp_sites {
+                for s in &scan.sites {
+                    if !self
+                        .sites
+                        .iter()
+                        .any(|cur| cur.domain.eq_ignore_ascii_case(&s.domain))
+                    {
+                        let _ = write_vhost(s);
+                        self.sites.push(s.clone());
+                        imported_sites += 1;
+                    }
+                }
+            }
+            if self.flyenv_imp_ollama {
+                if let Some(ref prov) = scan.ai_provider {
+                    self.chat_provider = prov.clone();
+                }
+                if scan.ollama_models_src.is_some() {
+                    self.models_ollama = scan.ollama_models_dst.display().to_string();
+                }
+            }
+            self.save_settings();
+
+            let mut transfers: Vec<(String, std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+            if self.flyenv_imp_db {
+                for db in &scan.db_folders {
+                    transfers.push((db.label.clone(), db.src.clone(), db.dst.clone()));
+                }
+            }
+            if self.flyenv_imp_ollama {
+                if let Some(ref src) = scan.ollama_models_src {
+                    transfers.push((
+                        "Ollama models".to_string(),
+                        src.clone(),
+                        scan.ollama_models_dst.clone(),
+                    ));
+                }
+            }
+
+            if transfers.is_empty() {
+                self.toast(&format!(
+                    "Imported {} site(s) from FlyEnv",
+                    imported_sites
+                ));
+                self.flyenv_modal = false;
+            } else {
+                let move_files = self.flyenv_move_folders;
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.flyenv_busy = true;
+                self.flyenv_rx = Some(rx);
+                self.flyenv_modal = false;
+                self.toast(if ind {
+                    "Mengimpor folder FlyEnv di latar belakang…"
+                } else {
+                    "Transferring FlyEnv folders in background…"
+                });
+                std::thread::spawn(move || {
+                    let mut total_files = 0usize;
+                    let mut done_names = Vec::new();
+                    for (label, src, dst) in transfers {
+                        match crate::infra::flyenv::transfer_folder(&src, &dst, move_files) {
+                            Ok(n) => {
+                                total_files += n;
+                                done_names.push(label);
+                            }
+                            Err(e) => {
+                                let _ = tx.send(Err(e));
+                                return;
+                            }
+                        }
+                    }
+                    let msg = format!(
+                        "FlyEnv import finished: {} site(s), {} ({} file(s) transferred)",
+                        imported_sites,
+                        done_names.join(", "),
+                        total_files
+                    );
+                    let _ = tx.send(Ok(msg));
+                });
+            }
+        } else if close || !open {
+            self.flyenv_modal = false;
+        }
+    }
 }
