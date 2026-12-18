@@ -88,10 +88,10 @@ pub fn write_vhost(site: &Site) -> Result<PathBuf, String> {
             .display()
             .to_string()
             .replace('\\', "/");
+        let listen_directive = resolve_nginx_listen(site.port, site.ssl);
         format!(
-            "server {{\n    listen {port}{ssl};\n    server_name {domain};\n{ssl_block}    root \"{root}\";\n    index index.php index.html index.htm;\n\n    location / {{\n        try_files $uri $uri/ /index.php?$query_string;\n    }}\n\n    location ~ \\.php$ {{\n        include \"{fastcgi_params}\";\n        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n        fastcgi_pass 127.0.0.1:9001;\n    }}\n}}\n",
-            port = site.port,
-            ssl = if site.ssl { " ssl" } else { "" },
+            "server {{\n    listen {listen};\n    server_name {domain};\n{ssl_block}    root \"{root}\";\n    index index.php index.html index.htm;\n\n    location / {{\n        try_files $uri $uri/ /index.php?$query_string;\n    }}\n\n    location ~ \\.php$ {{\n        include \"{fastcgi_params}\";\n        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n        fastcgi_pass 127.0.0.1:9001;\n    }}\n}}\n",
+            listen = listen_directive,
             domain = site.domain,
             ssl_block = ssl_block,
             root = root_fwd,
@@ -100,6 +100,25 @@ pub fn write_vhost(site: &Site) -> Result<PathBuf, String> {
     };
     std::fs::write(&path, content).map_err(|e| e.to_string())?;
     Ok(path)
+}
+
+/// Choose a bindable Nginx `listen` directive, gracefully falling back from
+/// `0.0.0.0:<port>` to `127.0.0.1:<port>` or `127.0.0.1:<fallback>` when
+/// Windows reserves ports 80/443 (WSAEACCES 10013).
+fn resolve_nginx_listen(port: u16, ssl: bool) -> String {
+    let suffix = if ssl { " ssl" } else { "" };
+    if std::net::TcpListener::bind(("0.0.0.0", port)).is_ok() {
+        return format!("{}{}", port, suffix);
+    }
+    if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
+        return format!("127.0.0.1:{}{}", port, suffix);
+    }
+    let fallback = match port {
+        443 => 8443,
+        80 => 8080,
+        other => other,
+    };
+    format!("127.0.0.1:{}{}", fallback, suffix)
 }
 
 #[cfg(windows)]

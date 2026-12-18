@@ -267,14 +267,15 @@ fn terminate_stale_owned_process(exe: &Path) {
 fn terminate_stale_owned_process(_exe: &Path) {}
 
 fn cleanup_stale_orphan(s: &Service, exe: &Path) {
-    let locked_mariadb = s.id == "mariadb" && is_mariadb_ibdata_locked(exe);
+    let is_db = s.id == "mariadb" || s.id == "mysql";
+    let locked_db = is_db && is_mariadb_ibdata_locked(exe);
     let port_busy = is_port_in_use(s.port);
-    if !locked_mariadb && !port_busy {
+    if !locked_db && !port_busy {
         return;
     }
     terminate_stale_owned_process(exe);
     for _ in 0..15 {
-        let still_locked = s.id == "mariadb" && is_mariadb_ibdata_locked(exe);
+        let still_locked = is_db && is_mariadb_ibdata_locked(exe);
         let still_busy = is_port_in_use(s.port);
         if !still_locked && !still_busy {
             break;
@@ -312,6 +313,24 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
     let bin_dir = exe.parent().unwrap_or_else(|| Path::new("."));
     let svc_root = bin_dir.parent().unwrap_or(bin_dir);
     match s.id.as_str() {
+        "mysql" => {
+            let data_dir = svc_root.join("data");
+            if !data_dir.join("mysql").is_dir() && !data_dir.join("ibdata1").is_file() {
+                let _ = std::fs::create_dir_all(&data_dir);
+                let mut c = Command::new(exe);
+                c.arg("--initialize-insecure")
+                    .arg(format!("--basedir={}", svc_root.display()))
+                    .arg(format!("--datadir={}", data_dir.display()))
+                    .current_dir(bin_dir);
+                #[cfg(windows)]
+                c.creation_flags(CREATE_NO_WINDOW);
+                let out = c.output().map_err(|e| format_launch_error(exe, &e))?;
+                if !out.status.success() {
+                    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    return Err(format!("MySQL init failed: {}", err));
+                }
+            }
+        }
         "mariadb" => {
             let data_dir = svc_root.join("data");
             if !data_dir.join("mysql").is_dir() {
@@ -358,6 +377,13 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
                 .display()
                 .to_string()
                 .replace('\\', "/");
+            let default_listen = if std::net::TcpListener::bind(("0.0.0.0", s.port)).is_ok() {
+                format!("{} default_server", s.port)
+            } else if std::net::TcpListener::bind(("127.0.0.1", s.port)).is_ok() {
+                format!("127.0.0.1:{} default_server", s.port)
+            } else {
+                "127.0.0.1:8080 default_server".to_string()
+            };
             let conf = format!(
                 "worker_processes 1;\n\
                  pid logs/nginx.pid;\n\
@@ -372,7 +398,7 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
                      keepalive_timeout 65;\n\
                      include \"{vhost}\";\n\
                      server {{\n\
-                         listen 80 default_server;\n\
+                         listen {listen};\n\
                          server_name localhost;\n\
                          root \"{html}\";\n\
                          index index.html index.htm;\n\
@@ -380,6 +406,7 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
                  }}\n",
                 mime = mime_types,
                 vhost = vhost_glob,
+                listen = default_listen,
                 html = html_dir,
             );
             std::fs::write(&conf_path, conf)
@@ -406,7 +433,7 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
                 .arg(conf_path)
                 .args(["-g", "daemon off;"]);
         }
-        "mariadb" => {
+        "mysql" | "mariadb" => {
             let data_dir = svc_root.join("data");
             cmd.arg(format!("--basedir={}", svc_root.display()))
                 .arg(format!("--datadir={}", data_dir.display()))
