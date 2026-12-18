@@ -678,6 +678,8 @@ fn install_portable_zip(
          Copy-Item -Path (Join-Path $found.DirectoryName '*') -Destination '{dst}' -Recurse -Force; \
          $parentShare = Join-Path (Split-Path $found.DirectoryName -Parent) 'share'; \
          if (Test-Path $parentShare) {{ Copy-Item -Path $parentShare -Destination '{root}' -Recurse -Force }}; \
+         $parentLib = Join-Path (Split-Path $found.DirectoryName -Parent) 'lib'; \
+         if (Test-Path $parentLib) {{ Copy-Item -Path $parentLib -Destination '{root}' -Recurse -Force }}; \
          Get-ChildItem -Path '{dst}' -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue; \
          Remove-Item -Force '{tmp_zip}' -ErrorAction SilentlyContinue; \
          Remove-Item -Recurse -Force '{tmp_dir}' -ErrorAction SilentlyContinue",

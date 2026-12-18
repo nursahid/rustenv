@@ -352,6 +352,37 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
                 }
             }
         }
+        "postgresql" => {
+            let data_dir = svc_root.join("data");
+            if !data_dir.join("PG_VERSION").is_file() {
+                let _ = std::fs::create_dir_all(&data_dir);
+                let init_exe = bin_dir.join("initdb.exe");
+                if init_exe.is_file() {
+                    let mut c = Command::new(&init_exe);
+                    c.args([
+                        "-D",
+                        &data_dir.display().to_string(),
+                        "-U",
+                        "postgres",
+                        "-A",
+                        "trust",
+                        "--encoding=UTF8",
+                    ])
+                    .current_dir(bin_dir);
+                    #[cfg(windows)]
+                    c.creation_flags(CREATE_NO_WINDOW);
+                    let out = c.output().map_err(|e| format_launch_error(&init_exe, &e))?;
+                    if !out.status.success() {
+                        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                        return Err(format!("PostgreSQL initdb failed: {}", err));
+                    }
+                }
+            }
+        }
+        "mongodb" | "clickhouse" | "redis" | "minio" | "meilisearch" | "typesense"
+        | "zincsearch" | "consul" => {
+            let _ = std::fs::create_dir_all(svc_root.join("data"));
+        }
         "nginx" => {
             let _ = std::fs::create_dir_all(bin_dir.join("logs"));
             let _ = std::fs::create_dir_all(bin_dir.join("temp"));
@@ -441,6 +472,79 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
                 .arg("--bind-address=127.0.0.1")
                 .arg("--console");
         }
+        "postgresql" => {
+            let data_dir = svc_root.join("data");
+            cmd.args([
+                "-D",
+                &data_dir.display().to_string(),
+                "-p",
+                &s.port.to_string(),
+                "-h",
+                "127.0.0.1",
+            ]);
+        }
+        "mongodb" => {
+            let data_dir = svc_root.join("data");
+            cmd.args([
+                "--dbpath",
+                &data_dir.display().to_string(),
+                "--port",
+                &s.port.to_string(),
+                "--bind_ip",
+                "127.0.0.1",
+            ]);
+        }
+        "minio" => {
+            let data_dir = svc_root.join("data");
+            cmd.arg("server")
+                .arg(&data_dir)
+                .args([
+                    "--address",
+                    &format!("127.0.0.1:{}", s.port),
+                    "--console-address",
+                    "127.0.0.1:9009",
+                ]);
+        }
+        "meilisearch" => {
+            let data_dir = svc_root.join("data");
+            cmd.args([
+                "--db-path",
+                &data_dir.display().to_string(),
+                "--http-addr",
+                &format!("127.0.0.1:{}", s.port),
+            ]);
+        }
+        "typesense" => {
+            let data_dir = svc_root.join("data");
+            cmd.args([
+                "--data-dir",
+                &data_dir.display().to_string(),
+                "--api-address",
+                "127.0.0.1",
+                "--api-port",
+                &s.port.to_string(),
+                "--api-key",
+                "rustenv-local-key",
+            ]);
+        }
+        "zincsearch" => {
+            let data_dir = svc_root.join("data");
+            cmd.env("ZINC_DATA_PATH", &data_dir)
+                .env("ZINC_SERVER_PORT", s.port.to_string());
+        }
+        "consul" => {
+            let data_dir = svc_root.join("data");
+            cmd.args([
+                "agent",
+                "-dev",
+                "-data-dir",
+                &data_dir.display().to_string(),
+                "-client",
+                "127.0.0.1",
+                "-http-port",
+                &s.port.to_string(),
+            ]);
+        }
         "php" => {
             if cfg!(windows) && s.port != 0 {
                 cmd.env("PHP_FCGI_MAX_REQUESTS", "0");
@@ -451,10 +555,18 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
             cmd.arg("serve");
         }
         "redis" => {
+            let data_dir = svc_root.join("data");
             if Path::new(&s.cfg_path).is_file() {
                 cmd.arg(&s.cfg_path);
             } else if s.port != 0 {
-                cmd.args(["--port", &s.port.to_string()]);
+                cmd.args([
+                    "--port",
+                    &s.port.to_string(),
+                    "--bind",
+                    "127.0.0.1",
+                    "--dir",
+                    &data_dir.display().to_string(),
+                ]);
             }
         }
         "llamacpp" if s.port != 0 => {
