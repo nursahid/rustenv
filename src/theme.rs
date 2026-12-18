@@ -34,14 +34,15 @@ pub const SIDEBAR_W: f32 = 276.0;
 /// this is empty and egui's own font is kept.
 const UI_FONT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/ui-font.ttf"));
 
-/// Embedded FontAwesome 6 Free Solid icon font for crisp UI chevrons and icons.
+/// Embedded FontAwesome 6 Free Solid & Brands icon fonts for crisp UI and service logos.
 const FA_SOLID_FONT: &[u8] = include_bytes!("../assets/fonts/fa-solid-900.ttf");
+const FA_BRANDS_FONT: &[u8] = include_bytes!("../assets/fonts/fa-brands-400.ttf");
 
 pub fn has_embedded_font() -> bool {
     UI_FONT.len() > 2048
 }
 
-/// Install the embedded typeface and FontAwesome Solid icon font.
+/// Install the embedded typeface and FontAwesome Solid + Brands icon fonts.
 pub fn install_fonts(ctx: &egui::Context) {
     let mut defs = FontDefinitions::default();
     if has_embedded_font() {
@@ -54,10 +55,16 @@ pub fn install_fonts(ctx: &egui::Context) {
     }
     defs.font_data
         .insert("fa-solid".to_owned(), FontData::from_static(FA_SOLID_FONT));
+    defs.font_data
+        .insert("fa-brands".to_owned(), FontData::from_static(FA_BRANDS_FONT));
     defs.families
         .entry(FontFamily::Name("fa-solid".into()))
         .or_default()
         .push("fa-solid".to_owned());
+    defs.families
+        .entry(FontFamily::Name("fa-brands".into()))
+        .or_default()
+        .push("fa-brands".to_owned());
     defs.families
         .entry(FontFamily::Proportional)
         .or_default()

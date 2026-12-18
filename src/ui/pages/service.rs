@@ -8,7 +8,7 @@ use crate::theme;
 use crate::ui::widgets::{
     danger_button, ghost_button, kv, pill, primary_button, state_color, tab_button,
 };
-use eframe::egui::{self, Align, Align2, Color32, FontId, Layout, RichText, Rounding, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align, Color32, Layout, RichText, Rounding, Sense, Stroke, Vec2};
 
 impl App {
     pub fn page_service(&mut self, ui: &mut egui::Ui, idx: usize) {
@@ -38,13 +38,7 @@ impl App {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(44.0), Sense::hover());
             ui.painter()
                 .rect_filled(rect, Rounding::same(12.0), s.accent.gamma_multiply(0.22));
-            ui.painter().text(
-                rect.center(),
-                Align2::CENTER_CENTER,
-                s.glyph.as_str(),
-                FontId::proportional(18.0),
-                s.accent,
-            );
+            crate::icons::paint_service(ui.painter(), rect.shrink(9.0), &s.id, s.group, s.accent);
             ui.add_space(4.0);
             ui.vertical(|ui| {
                 ui.add_space(2.0);
@@ -370,6 +364,7 @@ impl App {
                         ui.add(
                             egui::TextEdit::multiline(&mut draft)
                                 .font(egui::TextStyle::Monospace)
+                                .margin(egui::Margin::symmetric(10.0, 8.0))
                                 .desired_width(f32::INFINITY)
                                 .desired_rows(18)
                                 .code_editor(),

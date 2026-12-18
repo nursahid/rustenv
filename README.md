@@ -36,6 +36,8 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 ### System Tray & Quick Menu
 ![System Tray RustEnv](capture/07-system-tray.png)
 
+![Pop-up Menu System Tray RustEnv](capture/08-pop-up-system-tray.png)
+
 > Saat **Auto-start** diaktifkan di halaman *Settings*, RustEnv otomatis berjalan di latar belakang pada **System Tray** taskbar saat login Windows (`--tray`). Klik ikon RustEnv di System Tray untuk membuka popup menu cepat (**Default Server / Start All**, **Stop All Services**, toggle cepat layanan utama seperti Nginx, PHP, MySQL, MariaDB, PostgreSQL, Redis, Ollama, llama.cpp, dan Rust, serta **Show Main Window** dan **Exit**).
 
 ---

@@ -107,12 +107,14 @@ impl App {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.sqlweb_url_draft)
                         .hint_text(&default_db_url)
+                        .margin(egui::Margin::symmetric(10.0, 6.0))
                         .desired_width(320.0),
                 );
                 ui.add_space(6.0);
                 ui.label(RichText::new("Password").size(12.5).color(pal.muted));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.sqlweb.password)
+                        .margin(egui::Margin::symmetric(10.0, 6.0))
                         .desired_width(96.0),
                 );
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -321,6 +323,7 @@ impl App {
                     let te = ui.add(
                         egui::TextEdit::singleline(&mut cmd)
                             .hint_text("show * · show orders · select * from orders limit 3 · add · rollback 1")
+                            .margin(egui::Margin::symmetric(10.0, 6.0))
                             .desired_width(w),
                     );
                     if te.has_focus()
@@ -858,6 +861,7 @@ impl App {
                     ui.add(
                         egui::TextEdit::multiline(&mut sql)
                             .desired_rows(4)
+                            .margin(egui::Margin::symmetric(10.0, 8.0))
                             .desired_width(f32::INFINITY)
                             .hint_text("select * from invoices order by amount desc"),
                     );

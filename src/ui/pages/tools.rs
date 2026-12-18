@@ -340,6 +340,7 @@ impl App {
                         ui.add(
                             egui::TextEdit::multiline(&mut input)
                                 .desired_rows(4)
+                                .margin(egui::Margin::symmetric(10.0, 8.0))
                                 .desired_width(ui.available_width())
                                 .hint_text("paste here")
                                 .font(egui::FontId::monospace(12.4))

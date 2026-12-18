@@ -250,6 +250,7 @@ impl App {
                 field_label(ui, &pal, if ind { "Folder program" } else { "Program folder" });
                 ui.add(
                     egui::TextEdit::singleline(&mut path_show)
+                        .margin(egui::Margin::symmetric(10.0, 6.0))
                         .desired_width(f32::INFINITY)
                         .interactive(false),
                 );
@@ -941,7 +942,9 @@ impl App {
             });
             ui.add_space(6.0);
             ui.add(
-                egui::TextEdit::singleline(&mut self.picker_path).desired_width(f32::INFINITY),
+                egui::TextEdit::singleline(&mut self.picker_path)
+                    .margin(egui::Margin::symmetric(10.0, 6.0))
+                    .desired_width(f32::INFINITY),
             );
             ui.add_space(8.0);
             match &cached_listing {

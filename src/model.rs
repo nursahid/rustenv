@@ -204,6 +204,7 @@ pub struct Service {
     pub id: String,
     pub name: String,
     pub group: Group,
+    #[allow(dead_code)]
     pub glyph: String,
     pub accent: Color32,
     pub port: u16,

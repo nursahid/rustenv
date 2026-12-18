@@ -492,6 +492,45 @@ pub fn nav_row(
     resp
 }
 
+pub fn nav_row_service(
+    ui: &mut egui::Ui,
+    pal: &Pal,
+    s: &Service,
+    active: bool,
+    dot: Option<Color32>,
+) -> egui::Response {
+    let w = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, theme::ROW_H), Sense::click());
+    let bg = if active {
+        pal.accent_soft
+    } else if resp.hovered() {
+        pal.card2
+    } else {
+        Color32::TRANSPARENT
+    };
+    ui.painter()
+        .rect_filled(rect, Rounding::same(theme::RADIUS_SM), bg);
+    let icon = egui::Rect::from_min_size(
+        egui::pos2(rect.min.x + 9.0, rect.center().y - 12.0),
+        Vec2::splat(24.0),
+    );
+    ui.painter()
+        .rect_filled(icon, Rounding::same(7.0), s.accent.gamma_multiply(0.20));
+    icons::paint_service(ui.painter(), icon.shrink(3.5), &s.id, s.group, s.accent);
+    ui.painter().text(
+        rect.min + Vec2::new(43.0, rect.height() * 0.5),
+        Align2::LEFT_CENTER,
+        s.name.as_str(),
+        FontId::proportional(theme::TEXT_BASE),
+        pal.text,
+    );
+    if let Some(c) = dot {
+        ui.painter()
+            .circle_filled(egui::pos2(rect.max.x - 10.0, rect.center().y), 3.5, c);
+    }
+    resp
+}
+
 pub fn stat_card(ui: &mut egui::Ui, pal: &Pal, label: &str, value: &str, color: Color32) {
     stat_card_w(ui, pal, label, value, color, 0.0);
 }
@@ -705,10 +744,11 @@ pub fn service_card(
                 let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
                 ui.painter()
                     .rect_filled(rect, Rounding::same(9.0), s.accent.gamma_multiply(0.20));
-                icons::paint(
+                icons::paint_service(
                     ui.painter(),
-                    rect.shrink(7.0),
-                    icons::for_group(s.group),
+                    rect.shrink(6.0),
+                    &s.id,
+                    s.group,
                     s.accent,
                 );
                 ui.add_space(2.0);
@@ -777,7 +817,9 @@ pub fn kv(ui: &mut egui::Ui, pal: &Pal, key: &str, value: &str) {
 
 pub fn admin_field(ui: &mut egui::Ui, pal: &Pal, label: &str, value: &mut String, password: bool) {
     field_label(ui, pal, label);
-    let mut te = egui::TextEdit::singleline(value).desired_width(f32::INFINITY);
+    let mut te = egui::TextEdit::singleline(value)
+        .margin(egui::Margin::symmetric(10.0, 6.0))
+        .desired_width(f32::INFINITY);
     if password {
         te = te.password(true);
     }

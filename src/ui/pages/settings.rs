@@ -202,6 +202,7 @@ impl App {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.models_ollama)
                                 .hint_text("ollama")
+                                .margin(egui::Margin::symmetric(10.0, 6.0))
                                 .desired_width(w),
                         );
                         if ghost_button(ui, &pal, if ind { "Telusuri" } else { "Browse" }).clicked() {
@@ -222,6 +223,7 @@ impl App {
                         ui.add(
                             egui::TextEdit::singleline(&mut self.models_llamacpp)
                                 .hint_text("llamacpp")
+                                .margin(egui::Margin::symmetric(10.0, 6.0))
                                 .desired_width(w),
                         );
                         if ghost_button(ui, &pal, if ind { "Telusuri" } else { "Browse" }).clicked() {
@@ -656,6 +658,7 @@ impl App {
                             if ui
                                 .add(
                                     egui::TextEdit::singleline(&mut self.setup_bins_dir)
+                                        .margin(egui::Margin::symmetric(10.0, 6.0))
                                         .desired_width(340.0),
                                 )
                                 .lost_focus()
@@ -687,6 +690,7 @@ impl App {
                         if ui
                             .add(
                                 egui::TextEdit::singleline(&mut self.setup_root)
+                                    .margin(egui::Margin::symmetric(10.0, 6.0))
                                     .desired_width(280.0),
                             )
                             .lost_focus()
@@ -707,6 +711,7 @@ impl App {
                             .add(
                                 egui::TextEdit::singleline(&mut self.setup_proxy_host)
                                     .hint_text("127.0.0.1")
+                                    .margin(egui::Margin::symmetric(10.0, 6.0))
                                     .desired_width(140.0),
                             )
                             .lost_focus()
@@ -718,6 +723,7 @@ impl App {
                         if ui
                             .add(
                                 egui::TextEdit::singleline(&mut self.setup_proxy_port)
+                                    .margin(egui::Margin::symmetric(10.0, 6.0))
                                     .desired_width(70.0),
                             )
                             .lost_focus()

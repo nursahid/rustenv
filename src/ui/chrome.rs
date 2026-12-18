@@ -6,8 +6,8 @@ use crate::icons;
 use crate::model::{Group, SvcLink, SvcState};
 use crate::theme;
 use crate::ui::widgets::{
-    ghost_button, group_header, group_name, mini_button, nav_row, service_matches_filter,
-    tab_button,
+    ghost_button, group_header, group_name, mini_button, nav_row, nav_row_service,
+    service_matches_filter, tab_button,
 };
 use eframe::egui::{self, Align, Layout, RichText, Rounding, Sense, Stroke, Vec2};
 
@@ -117,7 +117,8 @@ impl App {
                                 } else {
                                     "Search services"
                                 })
-                                .desired_width(150.0),
+                                .margin(egui::Margin::symmetric(10.0, 6.0))
+                                .desired_width(170.0),
                         );
                         if resp.changed() {
                             self.filter = f;
@@ -210,16 +211,7 @@ impl App {
                                 } else {
                                     None
                                 };
-                                if nav_row(
-                                    ui,
-                                    &pal,
-                                    icons::for_group(s.group),
-                                    s.accent,
-                                    s.name.as_str(),
-                                    active,
-                                    dot,
-                                )
-                                .clicked()
+                                if nav_row_service(ui, &pal, s, active, dot).clicked()
                                 {
                                     acts.push(Act::Go(target));
                                 }
