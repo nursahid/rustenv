@@ -2,7 +2,9 @@
 ;
 ; Build it from this folder with the Inno Setup command-line compiler:
 ;   "C:\Program Files\Inno Setup 7\ISCC.exe" RustEnv.iss
-; or open this file in the Inno Setup program and press Compile.
+; or with Digital Signature (Code Signing) enabled:
+;   "C:\Program Files\Inno Setup 7\ISCC.exe" /DEnableSigning "/Srustenv_sign=signtool sign /fd sha256 /tr http://timestamp.digicert.com /td sha256 /f cert.pfx /p PASSWORD $f" RustEnv.iss
+; or run .\scripts\build-release.ps1 (auto-detects SIGN_PFX / SIGN_TOOL_CMD).
 ;
 ; The one input is the release program, target\release\rustenv.exe, so build
 ; that first:
@@ -50,6 +52,10 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 DisableWelcomePage=no
+#ifdef EnableSigning
+SignTool=rustenv_sign
+SignedUninstaller=yes
+#endif
 
 [Languages]
 ; This Inno Setup ships no Indonesian translation, so the installer's own

@@ -74,9 +74,7 @@ impl ProcessManager {
             cmd.arg(ver_arg).stdin(Stdio::null());
             #[cfg(windows)]
             cmd.creation_flags(CREATE_NO_WINDOW);
-            let out = cmd
-                .output()
-                .map_err(|e| format!("failed to run {}: {}", exe.display(), e))?;
+            let out = cmd.output().map_err(|e| format_launch_error(&exe, &e))?;
             if !out.status.success() {
                 let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
                 return Err(format!(
@@ -138,9 +136,7 @@ impl ProcessManager {
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);
 
-        let child = cmd
-            .spawn()
-            .map_err(|e| format!("failed to launch {}: {}", exe.display(), e))?;
+        let child = cmd.spawn().map_err(|e| format_launch_error(&exe, &e))?;
         let pid = child.id();
         self.children.insert(s.id.clone(), child);
         Ok(pid)
@@ -285,6 +281,16 @@ fn cleanup_stale_orphan(s: &Service, exe: &Path) {
         }
         std::thread::sleep(Duration::from_millis(100));
     }
+}
+
+fn format_launch_error(exe: &Path, err: &std::io::Error) -> String {
+    if err.raw_os_error() == Some(4551) {
+        return format!(
+            "Windows Smart App Control / Application Control blocked {} (os error 4551). Open Windows Security -> App & browser control -> Smart App Control before starting this service.",
+            exe.display()
+        );
+    }
+    format!("failed to launch {}: {}", exe.display(), err)
 }
 
 fn build_base_command(exe: &Path) -> Command {

@@ -14,4 +14,8 @@ data/*/share/
 data/*/logs/
 data/*/models/
 data/certs/
+craft.json
+feed.json
+transcript.json
+usage.json
 

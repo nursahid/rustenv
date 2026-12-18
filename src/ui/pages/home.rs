@@ -101,6 +101,16 @@ impl App {
                 if ghost_button(ui, &pal, if ind { "Konsol" } else { "Console" }).clicked() {
                     acts.push(Act::Go(Page::Console));
                 }
+                if ghost_button(ui, &pal, "Windows Security")
+                .on_hover_text(if ind {
+                    "Buka Windows Security (App & browser control / Smart App Control) sebelum instalasi jika binary terblokir (error 4551)"
+                } else {
+                    "Open Windows Security (App & browser control / Smart App Control) if Windows blocks downloaded binaries (error 4551)"
+                })
+                .clicked()
+                {
+                    let _ = crate::infra::os_open::open_windows_security();
+                }
             });
         });
         ui.add_space(12.0);

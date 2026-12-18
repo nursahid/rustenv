@@ -50,3 +50,19 @@ pub fn open_file(path: &Path) -> Result<(), String> {
 
     status.map(|_| ()).map_err(|e| e.to_string())
 }
+
+/// Open the official Windows Security -> App & browser control settings page.
+pub fn open_windows_security() -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer.exe")
+            .arg("windowsdefender://appbrowser")
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Windows Security is only available on Windows".to_string())
+    }
+}

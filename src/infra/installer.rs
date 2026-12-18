@@ -9,7 +9,12 @@ use crate::model::Service;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Mutex;
 use std::time::Duration;
+
+/// Serializes `winget install` invocations so clicking "Start all" never hits
+/// winget's SQLite lock error (`Failed when opening source(s)`).
+static WINGET_LOCK: Mutex<()> = Mutex::new(());
 
 pub const DEFAULT_LLAMACPP_MODEL_NAME: &str = "qwen2.5-0.5b-instruct-q4_k_m.gguf";
 pub const DEFAULT_LLAMACPP_MODEL_URL: &str =
@@ -53,10 +58,17 @@ pub enum InstallSource {
     DirectExe { url: &'static str },
     /// Download a portable ZIP, extract it, and copy its contents into `<bins_dir>/<id>/bin/`.
     PortableZip { url: &'static str },
+    /// Resolve the latest GitHub Release portable ZIP matching `asset_contains`, then extract it.
+    GitHubZip {
+        repo: &'static str,
+        asset_contains: &'static str,
+    },
     /// Install via Windows Package Manager (`winget`), then locate/link into `<bins_dir>/<id>/bin/`.
     Winget { pkg_id: &'static str },
     /// Install globally via `npm install -g <pkg>`, then link into `<bins_dir>/<id>/bin/`.
     NpmGlobal { pkg: &'static str },
+    /// Download official `rustup-init.exe` and run it silently (`-y --no-modify-path`).
+    RustupInit,
 }
 
 /// Official installation source for each service id.
@@ -72,8 +84,9 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
         "meilisearch" => Some(InstallSource::DirectExe {
             url: "https://github.com/meilisearch/meilisearch/releases/latest/download/meilisearch-windows-amd64.exe",
         }),
-        "caddy" => Some(InstallSource::Winget {
-            pkg_id: "CaddyServer.Caddy",
+        "caddy" => Some(InstallSource::GitHubZip {
+            repo: "caddyserver/caddy",
+            asset_contains: "windows_amd64.zip",
         }),
         "frankenphp" => Some(InstallSource::PortableZip {
             url: "https://github.com/dunglas/frankenphp/releases/latest/download/frankenphp-windows-x86_64.zip",
@@ -81,8 +94,8 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
         "mailpit" => Some(InstallSource::PortableZip {
             url: "https://github.com/axllent/mailpit/releases/latest/download/mailpit-windows-amd64.zip",
         }),
-        "consul" => Some(InstallSource::Winget {
-            pkg_id: "Hashicorp.Consul",
+        "consul" => Some(InstallSource::PortableZip {
+            url: "https://releases.hashicorp.com/consul/1.20.2/consul_1.20.2_windows_amd64.zip",
         }),
         "nginx" => Some(InstallSource::PortableZip {
             url: "https://nginx.org/download/nginx-1.27.3.zip",
@@ -90,68 +103,68 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
         "apache" => Some(InstallSource::Winget {
             pkg_id: "ApacheHaus.ApacheHTTPServer",
         }),
-        "php" => Some(InstallSource::Winget {
-            pkg_id: "PHP.PHP.8.4",
+        "php" => Some(InstallSource::PortableZip {
+            url: "https://windows.php.net/downloads/releases/archives/php-8.4.4-nts-Win32-vs17-x64.zip",
         }),
-        "node" => Some(InstallSource::Winget {
-            pkg_id: "OpenJS.NodeJS.LTS",
+        "node" => Some(InstallSource::PortableZip {
+            url: "https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip",
         }),
-        "python" => Some(InstallSource::Winget {
-            pkg_id: "Python.Python.3.12",
+        "python" => Some(InstallSource::PortableZip {
+            url: "https://www.python.org/ftp/python/3.12.8/python-3.12.8-embed-amd64.zip",
         }),
-        "golang" => Some(InstallSource::Winget {
-            pkg_id: "GoLang.Go",
+        "golang" => Some(InstallSource::PortableZip {
+            url: "https://go.dev/dl/go1.23.6.windows-amd64.zip",
         }),
-        "java" => Some(InstallSource::Winget {
-            pkg_id: "EclipseAdoptium.Temurin.21.JDK",
+        "java" => Some(InstallSource::PortableZip {
+            url: "https://api.adoptium.net/v3/binary/latest/21/ga/windows/x64/jdk/hotspot/normal/eclipse?project=jdk",
         }),
-        "rust" => Some(InstallSource::Winget {
-            pkg_id: "Rustlang.Rustup",
-        }),
+        "rust" => Some(InstallSource::RustupInit),
         "ruby" => Some(InstallSource::Winget {
             pkg_id: "RubyInstallerTeam.RubyWithDevKit.3.3",
         }),
-        "deno" => Some(InstallSource::Winget {
-            pkg_id: "DenoLand.Deno",
+        "deno" => Some(InstallSource::PortableZip {
+            url: "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip",
         }),
-        "bun" => Some(InstallSource::Winget {
-            pkg_id: "Oven-sh.Bun",
+        "bun" => Some(InstallSource::PortableZip {
+            url: "https://github.com/oven-sh/bun/releases/latest/download/bun-windows-x64.zip",
         }),
         "dotnet" => Some(InstallSource::Winget {
             pkg_id: "Microsoft.DotNet.SDK.9",
         }),
-        "flutter" => Some(InstallSource::Winget {
-            pkg_id: "Google.Flutter",
+        "flutter" => Some(InstallSource::PortableZip {
+            url: "https://storage.googleapis.com/flutter_infra_release/releases/stable/windows/flutter_windows_3.27.4-stable.zip",
         }),
-        "gradle" => Some(InstallSource::Winget {
-            pkg_id: "Gradle.Gradle",
+        "gradle" => Some(InstallSource::PortableZip {
+            url: "https://services.gradle.org/distributions/gradle-8.12-bin.zip",
         }),
-        "mysql" => Some(InstallSource::Winget {
-            pkg_id: "Oracle.MySQL",
+        "mysql" => Some(InstallSource::PortableZip {
+            url: "https://dev.mysql.com/get/Downloads/MySQL-8.4/mysql-8.4.3-winx64.zip",
         }),
-        "mariadb" => Some(InstallSource::Winget {
-            pkg_id: "MariaDB.Server",
+        "mariadb" => Some(InstallSource::PortableZip {
+            url: "https://archive.mariadb.org/mariadb-11.4.4/winx64-packages/mariadb-11.4.4-winx64.zip",
         }),
-        "postgresql" => Some(InstallSource::Winget {
-            pkg_id: "PostgreSQL.PostgreSQL.17",
+        "postgresql" => Some(InstallSource::PortableZip {
+            url: "https://get.enterprisedb.com/postgresql/postgresql-17.2-1-windows-x64-binaries.zip",
         }),
-        "mongodb" => Some(InstallSource::Winget {
-            pkg_id: "MongoDB.Server",
+        "mongodb" => Some(InstallSource::PortableZip {
+            url: "https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-8.0.4.zip",
         }),
         "clickhouse" => Some(InstallSource::Winget {
             pkg_id: "ClickHouse.ClickHouse",
         }),
-        "redis" => Some(InstallSource::Winget {
-            pkg_id: "Redis.Redis",
+        "redis" => Some(InstallSource::GitHubZip {
+            repo: "redis-windows/redis-windows",
+            asset_contains: "Windows-x64-msys2.zip",
         }),
         "memcached" => Some(InstallSource::Winget {
             pkg_id: "Memcached.Memcached",
         }),
-        "rabbitmq" => Some(InstallSource::Winget {
-            pkg_id: "RabbitMQ.RabbitMQ",
+        "rabbitmq" => Some(InstallSource::GitHubZip {
+            repo: "rabbitmq/rabbitmq-server",
+            asset_contains: "windows",
         }),
-        "elasticsearch" => Some(InstallSource::Winget {
-            pkg_id: "Elastic.Elasticsearch",
+        "elasticsearch" => Some(InstallSource::PortableZip {
+            url: "https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-8.17.1-windows-x86_64.zip",
         }),
         "typesense" => Some(InstallSource::Winget {
             pkg_id: "Typesense.Typesense",
@@ -159,17 +172,18 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
         "zincsearch" => Some(InstallSource::PortableZip {
             url: "https://github.com/zincsearch/zincsearch/releases/latest/download/zincsearch_0.4.10_windows_x86_64.zip",
         }),
-        "ollama" => Some(InstallSource::Winget {
-            pkg_id: "Ollama.Ollama",
+        "ollama" => Some(InstallSource::PortableZip {
+            url: "https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip",
         }),
-        "llamacpp" => Some(InstallSource::Winget {
-            pkg_id: "ggml.llamacpp",
+        "llamacpp" => Some(InstallSource::PortableZip {
+            url: "https://github.com/ggml-org/llama.cpp/releases/download/b13435/llama-b13435-bin-win-cpu-x64.zip",
         }),
         "podman" => Some(InstallSource::Winget {
             pkg_id: "RedHat.Podman",
         }),
-        "git" => Some(InstallSource::Winget {
-            pkg_id: "Git.Git",
+        "git" => Some(InstallSource::GitHubZip {
+            repo: "git-for-windows/git",
+            asset_contains: "64-bit.zip",
         }),
         "n8n" => Some(InstallSource::NpmGlobal { pkg: "n8n" }),
         "claudecode" => Some(InstallSource::Winget {
@@ -190,9 +204,11 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
 pub fn source_label(id: &str) -> &'static str {
     match source_for(id) {
         Some(InstallSource::DirectExe { .. }) => "direct binary download",
-        Some(InstallSource::PortableZip { .. }) => "portable ZIP download",
+        Some(InstallSource::PortableZip { .. }) => "official portable ZIP",
+        Some(InstallSource::GitHubZip { .. }) => "official GitHub portable ZIP",
         Some(InstallSource::Winget { .. }) => "winget package",
         Some(InstallSource::NpmGlobal { .. }) => "npm global package",
+        Some(InstallSource::RustupInit) => "official rustup installer (silent)",
         None => "manual placement",
     }
 }
@@ -423,59 +439,46 @@ fn run_install(
             }
         }
         InstallSource::PortableZip { url } => {
-            let _ = tx.send(InstallEvent::Progress {
-                svc_id: svc_id.to_string(),
-                msg: format!("Downloading & extracting {} archive…", svc_id),
-                pct: Some(0.35),
-            });
-            let tmp_zip = std::env::temp_dir().join(format!("rustenv-{}.zip", svc_id));
-            let tmp_dir = std::env::temp_dir().join(format!("rustenv-{}-extract", svc_id));
-            let proxy_flag = proxy
-                .map(|p| format!(" -Proxy '{}'", p.replace('\'', "''")))
-                .unwrap_or_default();
-            let ps = format!(
-                "$ProgressPreference='SilentlyContinue'; \
-                 if (Test-Path '{tmp_dir}') {{ Remove-Item -Recurse -Force '{tmp_dir}' }}; \
-                 Invoke-WebRequest -UseBasicParsing -Uri '{url}' -OutFile '{tmp_zip}'{proxy}; \
-                 Expand-Archive -Path '{tmp_zip}' -DestinationPath '{tmp_dir}' -Force; \
-                 $found = Get-ChildItem -Path '{tmp_dir}' -Recurse -Filter '{exe}' -File | Select-Object -First 1; \
-                 if (-not $found) {{ throw 'Executable {exe} not found inside archive' }}; \
-                 Copy-Item -Path (Join-Path $found.DirectoryName '*') -Destination '{dst}' -Recurse -Force; \
-                 Remove-Item -Force '{tmp_zip}' -ErrorAction SilentlyContinue; \
-                 Remove-Item -Recurse -Force '{tmp_dir}' -ErrorAction SilentlyContinue",
-                url = url.replace('\'', "''"),
-                tmp_zip = tmp_zip.display().to_string().replace('\'', "''"),
-                tmp_dir = tmp_dir.display().to_string().replace('\'', "''"),
-                exe = exe_name.replace('\'', "''"),
-                dst = target_bin_dir.display().to_string().replace('\'', "''"),
-                proxy = proxy_flag
-            );
-            run_ps(&ps)?;
-            if dest_exe.is_file() {
-                Ok(dest_exe)
-            } else {
-                Err(format!("archive extracted but {} was not found", dest_exe.display()))
-            }
+            install_portable_zip(svc_id, exe_name, url, target_bin_dir, proxy, tx)
         }
-        InstallSource::Winget { pkg_id } => {
+        InstallSource::GitHubZip {
+            repo,
+            asset_contains,
+        } => {
             let _ = tx.send(InstallEvent::Progress {
                 svc_id: svc_id.to_string(),
-                msg: format!("Installing {} via winget…", pkg_id),
-                pct: Some(0.30),
+                msg: format!("Resolving latest {} portable ZIP…", svc_id),
+                pct: Some(0.15),
             });
-            let winget = find_winget().ok_or_else(|| {
-                "winget.exe was not found on this machine. Install App Installer from Microsoft Store or place the binary manually.".to_string()
-            })?;
-            let mut cmd = Command::new(&winget);
+            let url = resolve_github_zip_url(repo, asset_contains, proxy)?;
+            install_portable_zip(svc_id, exe_name, &url, target_bin_dir, proxy, tx)
+        }
+        InstallSource::RustupInit => {
+            let _ = tx.send(InstallEvent::Progress {
+                svc_id: svc_id.to_string(),
+                msg: "Downloading rustup-init.exe…".to_string(),
+                pct: Some(0.20),
+            });
+            let tmp_exe = std::env::temp_dir().join("rustenv-rustup-init.exe");
+            download_file_curl("https://win.rustup.rs/x86_64", &tmp_exe, proxy)?;
+
+            let _ = tx.send(InstallEvent::Progress {
+                svc_id: svc_id.to_string(),
+                msg: "Installing Rust toolchain silently (minimal profile)…".to_string(),
+                pct: Some(0.55),
+            });
+            let mut cmd = Command::new(&tmp_exe);
             cmd.args([
-                "install",
-                "--id",
-                pkg_id,
-                "--exact",
-                "--accept-package-agreements",
-                "--accept-source-agreements",
-                "--silent",
-            ]);
+                "-y",
+                "--no-modify-path",
+                "--profile",
+                "minimal",
+                "--default-toolchain",
+                "stable",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
             if let Some(p) = proxy {
                 cmd.env("HTTP_PROXY", p).env("HTTPS_PROXY", p);
             }
@@ -484,7 +487,90 @@ fn run_install(
 
             let out = cmd
                 .output()
-                .map_err(|e| format!("failed to launch winget: {}", e))?;
+                .map_err(|e| format!("failed to run rustup-init.exe: {}", e))?;
+            let _ = std::fs::remove_file(&tmp_exe);
+            if !out.status.success() {
+                let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                return Err(format!(
+                    "rustup-init failed: {}",
+                    err.lines().last().unwrap_or("non-zero exit")
+                ));
+            }
+            let _ = tx.send(InstallEvent::Progress {
+                svc_id: svc_id.to_string(),
+                msg: "Registering rust binaries…".to_string(),
+                pct: Some(0.85),
+            });
+            if let Some(found) = locate_installed_exe(exe_name) {
+                link_into_bin_dir(&found, target_bin_dir, exe_name)?;
+                if let Some(src_dir) = found.parent() {
+                    for extra in ["rustc.exe", "rustup.exe"] {
+                        let s = src_dir.join(extra);
+                        let d = target_bin_dir.join(extra);
+                        if s.is_file() && !d.exists() {
+                            let _ = std::fs::copy(&s, &d);
+                        }
+                    }
+                }
+                Ok(dest_exe)
+            } else {
+                Err(format!(
+                    "rustup installed, but {} was not found in %USERPROFILE%\\.cargo\\bin",
+                    exe_name
+                ))
+            }
+        }
+        InstallSource::Winget { pkg_id } => {
+            let _ = tx.send(InstallEvent::Progress {
+                svc_id: svc_id.to_string(),
+                msg: format!("Waiting for winget queue ({})…", pkg_id),
+                pct: Some(0.18),
+            });
+            let _guard = WINGET_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = tx.send(InstallEvent::Progress {
+                svc_id: svc_id.to_string(),
+                msg: format!("Installing {} via winget…", pkg_id),
+                pct: Some(0.35),
+            });
+            let winget = find_winget().ok_or_else(|| {
+                "winget.exe was not found on this machine. Install App Installer from Microsoft Store or place the binary manually.".to_string()
+            })?;
+            let run_winget = || -> Result<std::process::Output, String> {
+                let mut cmd = Command::new(&winget);
+                cmd.args([
+                    "install",
+                    "--id",
+                    pkg_id,
+                    "--exact",
+                    "--accept-package-agreements",
+                    "--accept-source-agreements",
+                    "--silent",
+                ]);
+                if let Some(p) = proxy {
+                    cmd.env("HTTP_PROXY", p).env("HTTPS_PROXY", p);
+                }
+                #[cfg(windows)]
+                cmd.creation_flags(CREATE_NO_WINDOW);
+                cmd.output()
+                    .map_err(|e| format!("failed to launch winget: {}", e))
+            };
+
+            let mut out = run_winget()?;
+            if !out.status.success() {
+                let combined = format!(
+                    "{}\n{}",
+                    String::from_utf8_lossy(&out.stdout),
+                    String::from_utf8_lossy(&out.stderr)
+                );
+                if combined.to_ascii_lowercase().contains("opening source") {
+                    let mut upd = Command::new(&winget);
+                    upd.args(["source", "update"]);
+                    #[cfg(windows)]
+                    upd.creation_flags(CREATE_NO_WINDOW);
+                    let _ = upd.output();
+                    out = run_winget()?;
+                }
+            }
             if !out.status.success() {
                 let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
                 let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
@@ -555,6 +641,161 @@ fn run_install(
     }
 }
 
+fn install_portable_zip(
+    svc_id: &str,
+    exe_name: &str,
+    url: &str,
+    target_bin_dir: &Path,
+    proxy: Option<&str>,
+    tx: &Sender<InstallEvent>,
+) -> Result<PathBuf, String> {
+    let dest_exe = target_bin_dir.join(exe_name);
+    let _ = tx.send(InstallEvent::Progress {
+        svc_id: svc_id.to_string(),
+        msg: format!("Downloading {} portable ZIP…", svc_id),
+        pct: Some(0.28),
+    });
+    let tmp_zip = std::env::temp_dir().join(format!("rustenv-{}.zip", svc_id));
+    let tmp_dir = std::env::temp_dir().join(format!("rustenv-{}-extract", svc_id));
+    let _ = std::fs::remove_file(&tmp_zip);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let _ = std::fs::create_dir_all(&tmp_dir);
+
+    download_file_curl(url, &tmp_zip, proxy)?;
+
+    let _ = tx.send(InstallEvent::Progress {
+        svc_id: svc_id.to_string(),
+        msg: format!("Extracting {} archive…", svc_id),
+        pct: Some(0.68),
+    });
+    let svc_root = target_bin_dir.parent().unwrap_or(target_bin_dir);
+    let ps = format!(
+        "$ProgressPreference='SilentlyContinue'; \
+         Unblock-File -Path '{tmp_zip}' -ErrorAction SilentlyContinue; \
+         Expand-Archive -Path '{tmp_zip}' -DestinationPath '{tmp_dir}' -Force; \
+         $found = Get-ChildItem -Path '{tmp_dir}' -Recurse -Filter '{exe}' -File | Select-Object -First 1; \
+         if (-not $found) {{ throw 'Executable {exe} not found inside archive' }}; \
+         Copy-Item -Path (Join-Path $found.DirectoryName '*') -Destination '{dst}' -Recurse -Force; \
+         $parentShare = Join-Path (Split-Path $found.DirectoryName -Parent) 'share'; \
+         if (Test-Path $parentShare) {{ Copy-Item -Path $parentShare -Destination '{root}' -Recurse -Force }}; \
+         Get-ChildItem -Path '{dst}' -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue; \
+         Remove-Item -Force '{tmp_zip}' -ErrorAction SilentlyContinue; \
+         Remove-Item -Recurse -Force '{tmp_dir}' -ErrorAction SilentlyContinue",
+        tmp_zip = tmp_zip.display().to_string().replace('\'', "''"),
+        tmp_dir = tmp_dir.display().to_string().replace('\'', "''"),
+        exe = exe_name.replace('\'', "''"),
+        dst = target_bin_dir.display().to_string().replace('\'', "''"),
+        root = svc_root.display().to_string().replace('\'', "''"),
+    );
+    run_ps(&ps)?;
+    if dest_exe.is_file() {
+        Ok(dest_exe)
+    } else {
+        Err(format!("archive extracted but {} was not found", dest_exe.display()))
+    }
+}
+
+fn resolve_github_zip_url(
+    repo: &str,
+    asset_contains: &str,
+    proxy: Option<&str>,
+) -> Result<String, String> {
+    let api_url = format!("https://api.github.com/repos/{}/releases/latest", repo);
+    let curl = if Path::new(r"C:\Windows\System32\curl.exe").is_file() {
+        r"C:\Windows\System32\curl.exe"
+    } else {
+        "curl"
+    };
+    let mut cmd = Command::new(curl);
+    cmd.args([
+        "-sL",
+        "--fail",
+        "--connect-timeout",
+        "15",
+        "-H",
+        "User-Agent: RustEnv",
+    ]);
+    if let Some(p) = proxy {
+        cmd.args(["-x", p]);
+    }
+    cmd.arg(&api_url).stdin(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let out = cmd
+        .output()
+        .map_err(|e| format!("failed to query GitHub releases for {}: {}", repo, e))?;
+    if !out.status.success() {
+        return Err(format!("GitHub API query failed for {}", repo));
+    }
+    let body = String::from_utf8_lossy(&out.stdout);
+    let needle = asset_contains.to_ascii_lowercase();
+    let mut search_from = 0usize;
+    while let Some(pos) = body[search_from..].find("\"browser_download_url\"") {
+        let start = search_from + pos + "\"browser_download_url\"".len();
+        let rest = body[start..].trim_start();
+        if let Some(after_colon) = rest.strip_prefix(':') {
+            let rest2 = after_colon.trim_start();
+            if let Some(after_quote) = rest2.strip_prefix('"') {
+                if let Some(end_quote) = after_quote.find('"') {
+                    let candidate = &after_quote[..end_quote];
+                    let lower = candidate.to_ascii_lowercase();
+                    if lower.ends_with(".zip")
+                        && lower.contains(&needle)
+                        && !lower.contains("busybox")
+                    {
+                        return Ok(candidate.to_string());
+                    }
+                }
+            }
+        }
+        search_from = start;
+    }
+    Err(format!(
+        "no portable ZIP asset matching '{}' found in latest {} release",
+        asset_contains, repo
+    ))
+}
+
+fn download_file_curl(url: &str, dest: &Path, proxy: Option<&str>) -> Result<(), String> {
+    let curl = if Path::new(r"C:\Windows\System32\curl.exe").is_file() {
+        r"C:\Windows\System32\curl.exe"
+    } else {
+        "curl"
+    };
+    let mut cmd = Command::new(curl);
+    cmd.args([
+        "-L",
+        "--fail",
+        "--silent",
+        "--show-error",
+        "--connect-timeout",
+        "20",
+        "-o",
+    ])
+    .arg(dest);
+    if let Some(p) = proxy {
+        cmd.args(["-x", p]);
+    }
+    cmd.arg(url).stdin(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+
+    let out = cmd
+        .output()
+        .map_err(|e| format!("failed to launch curl: {}", e))?;
+    if out.status.success() && dest.is_file() {
+        Ok(())
+    } else {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(if err.is_empty() {
+            format!("download failed for {}", url)
+        } else {
+            format!("download failed: {}", err)
+        })
+    }
+}
+
 fn run_ps(script: &str) -> Result<(), String> {
     let mut cmd = Command::new(powershell_exe());
     cmd.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script]);
@@ -608,6 +849,9 @@ fn locate_installed_exe(exe_name: &str) -> Option<PathBuf> {
         return Some(p);
     }
     let mut roots: Vec<PathBuf> = Vec::new();
+    if let Ok(profile) = std::env::var("USERPROFILE") {
+        roots.push(PathBuf::from(&profile).join(".cargo").join("bin"));
+    }
     if let Ok(appdata) = std::env::var("APPDATA") {
         roots.push(PathBuf::from(&appdata).join("npm"));
     }
@@ -641,6 +885,18 @@ fn locate_installed_exe(exe_name: &str) -> Option<PathBuf> {
                     };
                     if cand.is_file() {
                         return Some(cand);
+                    }
+                }
+                // Also inspect one nested level (e.g. Program Files\MySQL\MySQL Server 8.4\bin)
+                if let Ok(sub_entries) = std::fs::read_dir(&p) {
+                    for se in sub_entries.flatten() {
+                        let sp = se.path();
+                        if sp.is_dir() {
+                            let cand = sp.join("bin").join(exe_name);
+                            if cand.is_file() {
+                                return Some(cand);
+                            }
+                        }
                     }
                 }
             }
