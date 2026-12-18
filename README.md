@@ -85,6 +85,7 @@ rustenv/
 │   ├── brand/                           # Logo & ikon ter-embed (.png, .ico, .svg)
 │   └── fonts/                           # Font UI berlisensi OFL (IBMPlexSans-Regular.ttf)
 ├── data/<id>/bin/                       # Folder biner & skrip launcher per layanan
+├── www/api.test/                        # Folder project web
 └── src/
     ├── main.rs                          # Entry point & tes integrasi (~220 baris)
     ├── cli.rs                           # Parser argumen CLI
