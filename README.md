@@ -85,8 +85,6 @@ rustenv/
 │   ├── brand/                           # Logo & ikon ter-embed (.png, .ico, .svg)
 │   └── fonts/                           # Font UI berlisensi OFL (IBMPlexSans-Regular.ttf)
 ├── data/<id>/bin/                       # Folder biner & skrip launcher per layanan
-├── docs/
-│   └── audit-refaktorisasi-rustenv.md   # Audit teknis dan rencana refaktorisasi
 └── src/
     ├── main.rs                          # Entry point & tes integrasi (~220 baris)
     ├── cli.rs                           # Parser argumen CLI
@@ -170,7 +168,6 @@ Hasil installer akan ditulis ke `app/distribution/RustEnv-Setup-0.1.0.exe`.
 
 - **Tidak ada pengunduhan biner otomatis**: RustEnv tidak mengunduh maupun menyertakan biner layanan (seperti `nginx`, `php`, `mysqld`, dll.). Panel membedakan status secara jujur antara `Ready` (biner tersedia di `data/<id>/bin/`), `Launcher` (hanya skrip `start-<id>.cmd`), `Missing`, dan `Page`.
 - Untuk penjelasan arsitektur dan batasan secara lengkap, lihat [app/MECHANICS.md](app/MECHANICS.md).
-- Untuk temuan audit kode dan rencana pengembangan lanjutan, lihat [docs/audit-refaktorisasi-rustenv.md](docs/audit-refaktorisasi-rustenv.md).
 
 ---
 
