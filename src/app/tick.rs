@@ -330,24 +330,7 @@ impl App {
             }
         }
 
-        // 7. Poll sql-web background build (assets/sources/sql-web).
-        if let Some(res) = self.sqlweb.poll_build() {
-            match res {
-                Ok(exe) => {
-                    self.add_app_log(
-                        LogLevel::Info,
-                        &format!("Built sql-web database manager at {}", exe.display()),
-                    );
-                    self.toast("sql-web ready — click Launch sql-web");
-                }
-                Err(err) => {
-                    self.add_app_log(LogLevel::Error, &err);
-                    self.toast("sql-web build failed (see Log)");
-                }
-            }
-        }
-
-        // 8. Poll background site framework scaffolding (Laravel PHP / Laravel Rust / CodeIgniter 4).
+        // 7. Poll background site framework scaffolding (Laravel PHP / Laravel Rust / CodeIgniter 4).
         if let Some(rx) = self.scaffold_rx.take() {
             match rx.try_recv() {
                 Ok(Ok(msg)) => {

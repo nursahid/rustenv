@@ -8,7 +8,8 @@ use eframe::egui::{self, Align, Align2, FontId, Layout, RichText, Rounding, Sens
 
 impl App {
     pub fn rustadmin_card(&mut self, ui: &mut egui::Ui, pal: &Pal) {
-        let mut open = false;
+        let mut open_rustminer = false;
+        let mut open_console = false;
         let meta = [
             ("MySQL", "mysql"),
             ("MariaDB", "mariadb"),
@@ -39,14 +40,14 @@ impl App {
                     ui.add_space(2.0);
                     ui.vertical(|ui| {
                         ui.label(
-                            RichText::new("rustadmin.test")
+                            RichText::new("Rustminer - Database Management")
                                 .size(16.5)
                                 .strong()
                                 .color(pal.text),
                         );
                         ui.label(
                             RichText::new(
-                                "Database management · MySQL, MariaDB and PostgreSQL · opens once that service is running",
+                                "Native database manager · SQLite, MySQL, MariaDB and PostgreSQL · opens in a new window",
                             )
                             .size(12.6)
                             .color(pal.muted),
@@ -54,7 +55,10 @@ impl App {
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if primary_button(ui, pal, "Open", 92.0).clicked() {
-                            open = true;
+                            open_rustminer = true;
+                        }
+                        if ghost_button(ui, pal, "Console").clicked() {
+                            open_console = true;
                         }
                         for (label, running) in states.iter().rev() {
                             pill(
@@ -67,7 +71,12 @@ impl App {
                 });
             });
 
-        if open {
+        if open_rustminer {
+            match self.rustminer.launch() {
+                Ok(()) => self.toast("Rustminer opened in a new window"),
+                Err(e) => self.toast(&e),
+            }
+        } else if open_console {
             self.admin_provider = 0;
             self.page = Page::RustAdmin;
         }

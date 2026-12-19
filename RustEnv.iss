@@ -14,7 +14,7 @@
 ; file, named RustEnv-Setup-<version>.exe.
 
 #define MyAppName "RustEnv"
-#define MyAppVersion "0.2.1"
+#define MyAppVersion "0.2.2"
 #define MyAppPublisher "Nur Sahid, S.P, M.Kom."
 #define MyAppExeName "rustenv.exe"
 #ifdef BundleAll
@@ -88,14 +88,14 @@ Source: "data\nginx\*"; DestDir: "{app}\data\nginx"; Excludes: "*.log,*.err,*.pi
 Source: "data\php\*"; DestDir: "{app}\data\php"; Excludes: "*.log,*.err,*.pid"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "data\mysql\*"; DestDir: "{app}\data\mysql"; Excludes: "*.log,*.err,*.pid,*.pdb,data\*"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "data\certs\*"; DestDir: "{app}\data\certs"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
-Source: "data\sql-web\bin\*"; DestDir: "{app}\data\sql-web\bin"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "data\rustminer\bin\*"; DestDir: "{app}\data\rustminer\bin"; Flags: ignoreversion skipifsourcedoesntexist
 #else
 ; Default lean installer: ships only lightweight certs, vhosts, and default sites.
 ; Service binaries (Web Stack, Data & cache, Local AI) and the default llama.cpp
 ; GGUF model are installed/downloaded on demand when you click Start / Start all.
 Source: "data\certs\*"; DestDir: "{app}\data\certs"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "data\nginx\common\*"; DestDir: "{app}\data\nginx\common"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
-Source: "data\sql-web\bin\*"; DestDir: "{app}\data\sql-web\bin"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "data\rustminer\bin\*"; DestDir: "{app}\data\rustminer\bin"; Flags: ignoreversion skipifsourcedoesntexist
 #endif
 Source: "www\*"; DestDir: "{app}\www"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 

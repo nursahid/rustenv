@@ -325,12 +325,11 @@ pub struct App {
     pub procs: ProcessManager,
     pub cron_runner: CronRunner,
     pub installer: InstallManager,
-    pub sqlweb: crate::infra::sqlweb::SqlWebManager,
+    pub rustminer: crate::infra::rustminer::RustminerManager,
     pub updater: crate::infra::updater::UpdateManager,
     pub tray: Option<crate::infra::tray::TrayController>,
     pub tray_exit_requested: bool,
     pub hidden_to_tray: bool,
-    pub sqlweb_url_draft: String,
     pub scaffold_rx: Option<Receiver<Result<String, String>>>,
     pub browse_rx: Option<Receiver<Option<String>>>,
     pub flyenv_modal: bool,
@@ -488,12 +487,11 @@ impl App {
             procs: ProcessManager::new(),
             cron_runner: CronRunner::new(),
             installer: InstallManager::new(),
-            sqlweb: crate::infra::sqlweb::SqlWebManager::new(),
+            rustminer: crate::infra::rustminer::RustminerManager::new(),
             updater: crate::infra::updater::UpdateManager::new(),
             tray: None,
             tray_exit_requested: false,
             hidden_to_tray: false,
-            sqlweb_url_draft: String::new(),
             scaffold_rx: None,
             browse_rx: None,
             flyenv_modal: false,
@@ -924,7 +922,7 @@ impl eframe::App for App {
                     self.tray_exit_requested = true;
                     self.tray = None;
                     self.procs.stop_all();
-                    self.sqlweb.stop();
+                    self.rustminer.stop();
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
@@ -982,7 +980,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.1")
+                            RichText::new("RustEnv 0.2.2")
                                 .size(12.6)
                                 .color(pal.muted),
                         );
@@ -1024,7 +1022,6 @@ impl eframe::App for App {
         let needs_fast_repaint = self.shot.is_some()
             || self.chat_busy
             || !self.installing.is_empty()
-            || self.sqlweb.building
             || self.updater.checking
             || self.updater.downloading
             || self.flyenv_busy

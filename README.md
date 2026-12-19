@@ -15,6 +15,10 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.2
+- **Rustminer - Database Management (Native Desktop Window)**: Menggantikan `sql-web` dan label `rustadmin.test` dengan **Rustminer** (aplikasi desktop Rust native untuk SQLite, MySQL, MariaDB, dan PostgreSQL) yang langsung terbuka di jendela terpisah saat tombol **Open** diklik di menu Sites.
+- **Perbaikan System Tray Show Main Window**: Menggunakan background listener thread + Win32 `ShowWindow`/`SetForegroundWindow` agar klik **Show Main Window** selalu membuka jendela utama seketika.
+
 ### v0.2.1
 - **Impor Pengaturan & Data dari FlyEnv**: Otomatis mendeteksi folder FlyEnv (`FlyEnv-Data`) untuk mengimpor situs beserta lokasi folder proyek, data database kompatibel (MariaDB, MySQL, PostgreSQL, MongoDB, Redis), model Ollama, dan setelan bawaan AI melalui dialog migrasi.
 - **Kontrol System Tray Berbasis Auto-Start**: Ikon System Tray hanya tampil saat opsi *Auto-start* dicentang di Settings; menutup jendela utama (`X`) tetap menjaga aplikasi aktif di System Tray hingga memilih **Exit**.
@@ -70,7 +74,7 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 - **Console**: Tab *Services* dan *Running* yang terkelompok sesuai sidebar, dilengkapi pemeriksaan port aktif.
 - **Sites (Add / Edit + Framework & Auto-SSL)**: Pengelolaan daftar situs lokal beserta domain, folder root (dengan **Browse Explorer** native), pemilihan Web Server yang sedang aktif, instalasi otomatis framework (**Laravel PHP**, **Laravel Rust**, **CodeIgniter 4**), serta aktivasi **Auto-SSL** dan fallback port otomatis jika port `443` sedang terpakai.
 - **AI Chat Lokal (SSE Streaming)**: Antarmuka chat untuk server model lokal (`llama.cpp` / `Ollama`) dengan token streaming real-time, indikator *Thinking...*, metrik kecepatan token (`tk/s`), dan auto-download model ringan `qwen2.5-0.5b-instruct-q4_k_m.gguf`.
-- **Database Management (`sql-web` & `rustadmin`)**: Integrasi **sql-web** (Axum + React + SQLx) yang ter-build otomatis dan membuka jendela aplikasi mandiri untuk mengelola MySQL, MariaDB, PostgreSQL, dan SQLite.
+- **Database Management (`Rustminer`)**: Integrasi **Rustminer** (aplikasi desktop Rust native untuk SQLite, MySQL, MariaDB, dan PostgreSQL) yang langsung membuka jendela mandiri dari menu Sites.
 - **UI Modern & Notifikasi Toastr**: Desain berbasis palet **Tailwind CSS**, ikon **FontAwesome 6 Solid** ter-embed, dan notifikasi **Toastr** bertumpuk untuk setiap aksi.
 - **System Tray & Auto-Start Windows**: Ikon persisten di System Tray taskbar lengkap dengan popup kontrol cepat layanan dan pendaftaran otomatis saat login Windows.
 - **Tools Workbench**: 7 utilitas pemrosesan teks offline tanpa jaringan:
