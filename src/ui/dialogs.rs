@@ -685,6 +685,11 @@ impl App {
                 _ => String::new(),
             };
 
+            let prev_proxy = self
+                .site_edit
+                .and_then(|ei| self.sites.get(ei))
+                .map(|s| s.proxy_pass.clone())
+                .unwrap_or_default();
             let site = Site {
                 domain: domain.clone(),
                 root: docroot,
@@ -693,6 +698,7 @@ impl App {
                 ssl: self.site_draft.ssl,
                 enabled: true,
                 remark,
+                proxy_pass: prev_proxy,
             };
             match write_vhost(&site) {
                 Ok(path) => {

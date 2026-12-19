@@ -3,7 +3,7 @@
 use crate::app::{Act, App, Page};
 use crate::model::Pal;
 use crate::theme;
-use crate::ui::widgets::{danger_button, empty_state, ghost_button, pill, primary_button};
+use crate::ui::widgets::{empty_state, ghost_button, pill, primary_button};
 use eframe::egui::{self, Align, Align2, FontId, Layout, RichText, Rounding, Sense, Stroke, Vec2};
 
 impl App {
@@ -151,7 +151,7 @@ impl App {
             let w_port = 64.0_f32;
             let w_srv = 78.0_f32;
             let w_ssl = 68.0_f32;
-            let w_act = 252.0_f32;
+            let w_act = 156.0_f32;
             let fixed_sum = w_on + w_port + w_srv + w_ssl + w_act;
             let flex = (table_w - fixed_sum).max(260.0);
             let w_domain = (flex * 0.44).max(160.0);
@@ -412,7 +412,7 @@ impl App {
                                             );
                                         }
 
-                                        // Col 6: AKSI / ACTIONS
+                                        // Col 6: AKSI / ACTIONS (FontAwesome icon buttons)
                                         {
                                             let r = make_cell(6);
                                             let mut cell = ui.new_child(
@@ -421,11 +421,53 @@ impl App {
                                                     .layout(Layout::left_to_right(Align::Center)),
                                             );
                                             cell.set_clip_rect(r);
-                                            cell.spacing_mut().item_spacing.x = 5.0;
-                                            if ghost_button(&mut cell, &pal, "Config").clicked() {
+                                            cell.spacing_mut().item_spacing.x = 6.0;
+                                            let fa_icon_btn = |ui: &mut egui::Ui,
+                                                               glyph: &str,
+                                                               color: egui::Color32,
+                                                               border: egui::Color32,
+                                                               fill: egui::Color32,
+                                                               tip: &str| {
+                                                ui.add(
+                                                    egui::Button::new(
+                                                        RichText::new(glyph)
+                                                            .font(FontId::new(
+                                                                12.5,
+                                                                egui::FontFamily::Name(
+                                                                    "fa-solid".into(),
+                                                                ),
+                                                            ))
+                                                            .color(color),
+                                                    )
+                                                    .fill(fill)
+                                                    .stroke(Stroke::new(1.0_f32, border))
+                                                    .rounding(Rounding::same(6.0))
+                                                    .min_size(Vec2::new(28.0, 26.0)),
+                                                )
+                                                .on_hover_text(tip)
+                                            };
+                                            if fa_icon_btn(
+                                                &mut cell,
+                                                "\u{f013}",
+                                                pal.text,
+                                                pal.border,
+                                                pal.card2,
+                                                if ind { "Konfigurasi vhost" } else { "Config" },
+                                            )
+                                            .clicked()
+                                            {
                                                 acts.push(Act::OpenSiteConfig(i));
                                             }
-                                            if ghost_button(&mut cell, &pal, "Edit").clicked() {
+                                            if fa_icon_btn(
+                                                &mut cell,
+                                                "\u{f044}",
+                                                pal.text,
+                                                pal.border,
+                                                pal.card2,
+                                                if ind { "Edit situs" } else { "Edit" },
+                                            )
+                                            .clicked()
+                                            {
                                                 self.site_edit = Some(i);
                                                 self.site_draft.domain = s.domain.clone();
                                                 self.site_draft.root = s.root.clone();
@@ -443,10 +485,32 @@ impl App {
                                                 self.site_draft.framework = 0;
                                                 self.site_modal = true;
                                             }
-                                            if ghost_button(&mut cell, &pal, "Open").clicked() {
+                                            if fa_icon_btn(
+                                                &mut cell,
+                                                "\u{f35d}",
+                                                pal.accent,
+                                                pal.accent.gamma_multiply(0.5),
+                                                pal.accent.gamma_multiply(0.12),
+                                                if ind {
+                                                    "Buka di browser"
+                                                } else {
+                                                    "Open in browser"
+                                                },
+                                            )
+                                            .clicked()
+                                            {
                                                 acts.push(Act::OpenSite(i));
                                             }
-                                            if danger_button(&mut cell, &pal, "Delete").clicked() {
+                                            if fa_icon_btn(
+                                                &mut cell,
+                                                "\u{f2ed}",
+                                                pal.danger,
+                                                pal.danger.gamma_multiply(0.55),
+                                                pal.danger.gamma_multiply(0.12),
+                                                if ind { "Hapus situs" } else { "Delete" },
+                                            )
+                                            .clicked()
+                                            {
                                                 acts.push(Act::DelSite(i));
                                             }
                                         }

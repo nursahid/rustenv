@@ -746,6 +746,7 @@ pub struct Site {
     pub ssl: bool,
     pub enabled: bool,
     pub remark: String,
+    pub proxy_pass: String,
 }
 
 pub fn default_sites() -> Vec<Site> {
@@ -758,6 +759,7 @@ pub fn default_sites() -> Vec<Site> {
             ssl: false,
             enabled: true,
             remark: "main app".to_string(),
+            proxy_pass: String::new(),
         },
         Site {
             domain: "api.test".to_string(),
@@ -767,6 +769,7 @@ pub fn default_sites() -> Vec<Site> {
             ssl: true,
             enabled: true,
             remark: "PHP 8.4".to_string(),
+            proxy_pass: String::new(),
         },
     ]
 }

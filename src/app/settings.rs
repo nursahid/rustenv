@@ -106,7 +106,7 @@ impl App {
         }
         for s in &self.sites {
             body.push_str(&format!(
-                "site={}|{}|{}|{}|{}|{}|{}\n",
+                "site={}|{}|{}|{}|{}|{}|{}|{}\n",
                 sanitize(&s.domain),
                 sanitize(&s.root),
                 s.port,
@@ -114,6 +114,7 @@ impl App {
                 s.ssl,
                 s.enabled,
                 sanitize(&s.remark),
+                sanitize(&s.proxy_pass),
             ));
         }
         for c in &self.cron {
@@ -257,6 +258,7 @@ impl App {
                                 ssl: parts[4] == "true",
                                 enabled: parts[5] == "true",
                                 remark: parts.get(6).copied().unwrap_or("").to_string(),
+                                proxy_pass: parts.get(7).copied().unwrap_or("").to_string(),
                             });
                         }
                     }

@@ -15,6 +15,12 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.6
+- **Ikon FontAwesome di Kolom Aksi Situs**: Tombol `Config`, `Edit`, `Open`, dan `Delete` pada tabel *Sites* kini menggunakan ikon FontAwesome 6 Solid (`gear`, `pen-to-square`, `up-right-from-square`, `trash-can`) lengkap dengan *tooltip* sehingga tidak ada lagi tombol yang terpotong.
+- **Perbaikan "Welcome to nginx!" & "403 Forbidden" Situs Impor FlyEnv**:
+  - Parser `server_name` FlyEnv kini membaca seluruh token domain (bukan hanya kata pertama), sehingga situs dengan alias deskriptif (`ricacbt.local`, `jujistusulteng.local`) masuk sebagai situs **Nginx + HTTPS** (tidak lagi salah jatuh ke Apache/Welcome Nginx), serta vhost HTTPS port `443` ikut mendengarkan port `80`.
+  - Mendukung `proxy_pass` dari FlyEnv (untuk situs backend/Node.js seperti `api.fckembar.local`) dan deteksi otomatis subfolder `public/` agar tidak lagi menghasilkan `403 Forbidden`.
+
 ### v0.2.5
 - **Tabel Situs Presisi (HTML-Style Table)**: Kolom `ON`, `DOMAIN`, `ROOT DIRECTORY`, `PORT`, `SERVER`, `SSL`, dan **AKSI** pada halaman *Sites* kini memakai koordinat kolom tetap (*pixel-exact cell rects*) dengan garis pembatas kolom & baris rapi, sehingga tidak lagi berantakan.
 - **Sertifikat SSL Terpercaya per Domain + Impor Sertifikat FlyEnv**: Otomatis menyalin sertifikat SSL tepercaya dari FlyEnv saat impor, atau membuat sertifikat SAN per-domain bertanda tangan **RustEnv Local Dev Root CA** (otomatis dipasang ke *CurrentUser Root Store*) agar peringatan *"Your connection is not private"* hilang.

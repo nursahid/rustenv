@@ -176,6 +176,7 @@ pub fn parse_flyenv_vhost_with_cert(
     let mut root: Option<String> = None;
     let mut ssl_crt: Option<PathBuf> = None;
     let mut ssl_key: Option<PathBuf> = None;
+    let mut proxy_pass = String::new();
     let mut ssl = false;
     let mut port: u16 = 80;
 
@@ -187,19 +188,31 @@ pub fn parse_flyenv_vhost_with_cert(
         let low = line.to_ascii_lowercase();
         if low.starts_with("server_name ") {
             let orig = line[12..].trim();
-            if let Some(first) = orig.split_whitespace().next() {
-                if first.contains('.') && !first.starts_with('_') {
-                    domain = Some(first.trim_matches('"').to_string());
-                }
+            if let Some(found) = orig
+                .split_whitespace()
+                .map(|t| t.trim_matches('"').trim_matches('\''))
+                .find(|t| t.contains('.') && !t.starts_with('_'))
+            {
+                domain = Some(found.to_string());
             }
         } else if let Some(orig) = line
             .strip_prefix("ServerName ")
             .or_else(|| line.strip_prefix("servername "))
         {
-            if let Some(first) = orig.split_whitespace().next() {
-                if first.contains('.') {
-                    domain = Some(first.trim_matches('"').to_string());
-                }
+            if let Some(found) = orig
+                .split_whitespace()
+                .map(|t| t.trim_matches('"').trim_matches('\''))
+                .find(|t| t.contains('.'))
+            {
+                domain = Some(found.to_string());
+            }
+        } else if low.starts_with("proxy_pass ") {
+            let val = line
+                .split_once(char::is_whitespace)
+                .map(|(_, v)| v.trim().trim_matches('"').trim_matches('\''))
+                .unwrap_or("");
+            if val.starts_with("http://") || val.starts_with("https://") {
+                proxy_pass = val.to_string();
             }
         } else if low.starts_with("root ") || low.starts_with("documentroot ") {
             let val = line
@@ -258,6 +271,7 @@ pub fn parse_flyenv_vhost_with_cert(
             ssl,
             enabled: true,
             remark: "FlyEnv".to_string(),
+            proxy_pass,
         },
         cert_pair,
     ))

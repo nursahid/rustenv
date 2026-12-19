@@ -32,7 +32,7 @@ pub fn write_vhost(site: &Site) -> Result<PathBuf, String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }
-    let root_path = {
+    let mut root_path = {
         let trimmed = site.root.trim();
         let p = std::path::Path::new(trimmed);
         if p.is_absolute() {
@@ -44,6 +44,14 @@ pub fn write_vhost(site: &Site) -> Result<PathBuf, String> {
             app_base_dir().join(rel)
         }
     };
+    if site.proxy_pass.trim().is_empty()
+        && !root_path.join("index.php").is_file()
+        && !root_path.join("index.html").is_file()
+        && (root_path.join("public").join("index.php").is_file()
+            || root_path.join("public").join("index.html").is_file())
+    {
+        root_path = root_path.join("public");
+    }
     let root_fwd = root_path.display().to_string().replace('\\', "/");
 
     let content = if site.server.eq_ignore_ascii_case("caddy") {
@@ -91,18 +99,44 @@ pub fn write_vhost(site: &Site) -> Result<PathBuf, String> {
             .display()
             .to_string()
             .replace('\\', "/");
-        let listen_directive = if site.ssl {
-            format!("{} ssl", site.port)
+        let listen_block = if site.ssl && site.port == 443 {
+            "    listen 80;\n    listen 443 ssl;\n".to_string()
+        } else if site.ssl {
+            format!("    listen {} ssl;\n", site.port)
         } else {
-            site.port.to_string()
+            format!("    listen {};\n", site.port)
+        };
+        let location_block = if !site.proxy_pass.trim().is_empty() {
+            format!(
+                "    location / {{\n\
+                 \x20       proxy_pass {upstream};\n\
+                 \x20       proxy_set_header Host $http_host;\n\
+                 \x20       proxy_set_header X-Real-IP $remote_addr;\n\
+                 \x20       proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n\
+                 \x20       proxy_set_header X-Forwarded-Proto $scheme;\n\
+                 \x20   }}\n",
+                upstream = site.proxy_pass.trim()
+            )
+        } else {
+            format!(
+                "    location / {{\n\
+                 \x20       try_files $uri $uri/ /index.php?$query_string;\n\
+                 \x20   }}\n\n\
+                 \x20   location ~ \\.php$ {{\n\
+                 \x20       include \"{fastcgi_params}\";\n\
+                 \x20       fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n\
+                 \x20       fastcgi_pass 127.0.0.1:9001;\n\
+                 \x20   }}\n",
+                fastcgi_params = fastcgi_params
+            )
         };
         format!(
-            "server {{\n    listen {listen};\n    server_name {domain};\n{ssl_block}    root \"{root}\";\n    index index.php index.html index.htm;\n\n    location / {{\n        try_files $uri $uri/ /index.php?$query_string;\n    }}\n\n    location ~ \\.php$ {{\n        include \"{fastcgi_params}\";\n        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n        fastcgi_pass 127.0.0.1:9001;\n    }}\n}}\n",
-            listen = listen_directive,
+            "server {{\n{listen_block}    server_name {domain};\n{ssl_block}    root \"{root}\";\n    index index.php index.html index.htm;\n\n{location_block}}}\n",
+            listen_block = listen_block,
             domain = site.domain,
             ssl_block = ssl_block,
             root = root_fwd,
-            fastcgi_params = fastcgi_params,
+            location_block = location_block,
         )
     };
     std::fs::write(&path, content).map_err(|e| e.to_string())?;
