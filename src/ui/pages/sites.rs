@@ -148,10 +148,10 @@ impl App {
             let min_table_w = 820.0_f32;
             let table_w = avail_w.max(min_table_w);
             let w_on = 46.0_f32;
-            let w_port = 64.0_f32;
-            let w_srv = 78.0_f32;
-            let w_ssl = 68.0_f32;
-            let w_act = 156.0_f32;
+            let w_port = 60.0_f32;
+            let w_srv = 74.0_f32;
+            let w_ssl = 62.0_f32;
+            let w_act = 196.0_f32;
             let fixed_sum = w_on + w_port + w_srv + w_ssl + w_act;
             let flex = (table_w - fixed_sum).max(260.0);
             let w_domain = (flex * 0.44).max(160.0);
@@ -412,7 +412,7 @@ impl App {
                                             );
                                         }
 
-                                        // Col 6: AKSI / ACTIONS (FontAwesome icon buttons)
+                                        // Col 6: AKSI / ACTIONS (5 FontAwesome icon buttons)
                                         {
                                             let r = make_cell(6);
                                             let mut cell = ui.new_child(
@@ -421,7 +421,9 @@ impl App {
                                                     .layout(Layout::left_to_right(Align::Center)),
                                             );
                                             cell.set_clip_rect(r);
-                                            cell.spacing_mut().item_spacing.x = 6.0;
+                                            cell.spacing_mut().item_spacing.x = 5.0;
+                                            cell.spacing_mut().button_padding =
+                                                Vec2::new(4.0, 3.0);
                                             let fa_icon_btn = |ui: &mut egui::Ui,
                                                                glyph: &str,
                                                                color: egui::Color32,
@@ -432,7 +434,7 @@ impl App {
                                                     egui::Button::new(
                                                         RichText::new(glyph)
                                                             .font(FontId::new(
-                                                                12.5,
+                                                                12.0,
                                                                 egui::FontFamily::Name(
                                                                     "fa-solid".into(),
                                                                 ),
@@ -452,11 +454,33 @@ impl App {
                                                 pal.text,
                                                 pal.border,
                                                 pal.card2,
-                                                if ind { "Konfigurasi vhost" } else { "Config" },
+                                                if ind {
+                                                    "Editor konfigurasi vhost internal"
+                                                } else {
+                                                    "Internal vhost config editor"
+                                                },
                                             )
                                             .clicked()
                                             {
                                                 acts.push(Act::OpenSiteConfig(i));
+                                            }
+                                            if self.auto_cfg_busy == Some(i) {
+                                                cell.spinner();
+                                            } else if fa_icon_btn(
+                                                &mut cell,
+                                                "\u{f0d0}",
+                                                pal.warn,
+                                                pal.warn.gamma_multiply(0.55),
+                                                pal.warn.gamma_multiply(0.14),
+                                                if ind {
+                                                    "Auto Config (deteksi PHP/Node/Rust/Python + bantuan AI llama.cpp)"
+                                                } else {
+                                                    "Auto Config (detect PHP/Node/Rust/Python + llama.cpp AI)"
+                                                },
+                                            )
+                                            .clicked()
+                                            {
+                                                acts.push(Act::AutoConfigSite(i));
                                             }
                                             if fa_icon_btn(
                                                 &mut cell,
@@ -464,7 +488,7 @@ impl App {
                                                 pal.text,
                                                 pal.border,
                                                 pal.card2,
-                                                if ind { "Edit situs" } else { "Edit" },
+                                                if ind { "Edit situs" } else { "Edit site" },
                                             )
                                             .clicked()
                                             {
@@ -503,11 +527,11 @@ impl App {
                                             }
                                             if fa_icon_btn(
                                                 &mut cell,
-                                                "\u{f2ed}",
+                                                "\u{f1f8}",
                                                 pal.danger,
-                                                pal.danger.gamma_multiply(0.55),
-                                                pal.danger.gamma_multiply(0.12),
-                                                if ind { "Hapus situs" } else { "Delete" },
+                                                pal.danger.gamma_multiply(0.60),
+                                                pal.danger.gamma_multiply(0.16),
+                                                if ind { "Hapus situs" } else { "Delete site" },
                                             )
                                             .clicked()
                                             {

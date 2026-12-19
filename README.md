@@ -15,6 +15,11 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.7
+- **Editor Teks Konfigurasi Vhost Internal**: Klik ikon **Config** (`gear`) pada menu *Sites* kini membuka editor kode internal langsung di dalam RustEnv lengkap dengan tombol **Save & Reload**, **Revert**, **Regenerate**, dan **Open external**.
+- **Auto Config Situs (Multi-Stack + AI `llama.cpp`)**: Ikon baru **Auto Config** (`wand-magic`) pada kolom Aksi otomatis mendeteksi proyek **PHP (Laravel, CodeIgniter 4, WordPress)**, **Node.js**, **Rust**, **Python**, maupun **Static/SPA**, menyinkronkan ulang vhost & sertifikat FlyEnv, serta mengaktifkan `llama.cpp` + model default `qwen2.5-0.5b-instruct-q4_k_m.gguf` untuk bantuan konfigurasi AI jika struktur proyek tidak standar.
+- **Ikon Delete Merah di Kolom Aksi**: Seluruh 5 ikon aksi (**Config**, **Auto Config**, **Edit**, **Open**, dan **Delete** berwarna merah) kini tampil utuh dan rapi tanpa terpotong.
+
 ### v0.2.6
 - **Ikon FontAwesome di Kolom Aksi Situs**: Tombol `Config`, `Edit`, `Open`, dan `Delete` pada tabel *Sites* kini menggunakan ikon FontAwesome 6 Solid (`gear`, `pen-to-square`, `up-right-from-square`, `trash-can`) lengkap dengan *tooltip* sehingga tidak ada lagi tombol yang terpotong.
 - **Perbaikan "Welcome to nginx!" & "403 Forbidden" Situs Impor FlyEnv**:

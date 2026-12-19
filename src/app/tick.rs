@@ -467,5 +467,33 @@ impl App {
                 }
             }
         }
+
+        // 13. Poll background Auto Config worker for Sites.
+        if let Some(rx) = self.auto_cfg_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(res)) => {
+                    self.auto_cfg_busy = None;
+                    if res.site_idx < self.sites.len() {
+                        self.sites[res.site_idx] = res.updated;
+                        self.save_settings();
+                        self.reload_nginx_if_running();
+                    }
+                    self.add_app_log(LogLevel::Info, &res.summary);
+                    self.toast(&res.summary);
+                }
+                Ok(Err(err)) => {
+                    self.auto_cfg_busy = None;
+                    let msg = format!("Auto Config failed: {}", err);
+                    self.add_app_log(LogLevel::Error, &msg);
+                    self.toast(&msg);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.auto_cfg_rx = Some(rx);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.auto_cfg_busy = None;
+                }
+            }
+        }
     }
 }

@@ -990,14 +990,53 @@ impl App {
             }
             Act::OpenSiteConfig(i) => {
                 if let Some(s) = self.sites.get(i).cloned() {
-                    match write_vhost(&s) {
-                        Ok(path) => match os_open::open_file(&path) {
-                            Ok(()) => self.toast(&format!("Opened {}", path.display())),
-                            Err(e) => self.toast(&format!("Could not open config: {}", e)),
-                        },
-                        Err(e) => self.toast(&format!("Could not write vhost: {}", e)),
+                    let path = vhost_path_for(&s);
+                    if !path.is_file() {
+                        if let Err(e) = write_vhost(&s) {
+                            self.toast(&format!("Could not write vhost: {}", e));
+                            return;
+                        }
+                    }
+                    let text = std::fs::read_to_string(&path).unwrap_or_default();
+                    self.site_cfg_idx = Some(i);
+                    self.site_cfg_path = path;
+                    self.site_cfg_draft = text;
+                    self.site_cfg_modal = true;
+                }
+            }
+            Act::AutoConfigSite(i) => {
+                if self.auto_cfg_busy.is_some() {
+                    self.toast("Auto Config is already running…");
+                    return;
+                }
+                let Some(s) = self.sites.get(i).cloned() else {
+                    return;
+                };
+                // Ensure llama.cpp + default model are ready/started if AI assistance is needed.
+                let mut llama_port: u16 = 8080;
+                let mut allow_ai = false;
+                if let Some(li) = self.services.iter().position(|sv| sv.id == "llamacpp") {
+                    llama_port = self.services[li].port;
+                    if self.services[li].state == SvcState::Running {
+                        allow_ai = true;
+                    } else if self.cached_bin_state(li) == bins::State::Ready {
+                        // Auto-start llama.cpp (will also download default GGUF model if missing).
+                        self.apply(Act::Start(li));
+                        allow_ai = true;
+                    } else {
+                        // Trigger llama.cpp install + default model download for future AI runs.
+                        self.apply(Act::Start(li));
                     }
                 }
+                let domain = s.domain.clone();
+                let (tx, rx) = std::sync::mpsc::channel();
+                self.auto_cfg_busy = Some(i);
+                self.auto_cfg_rx = Some(rx);
+                self.toast(&format!("Auto Config running for {}…", domain));
+                std::thread::spawn(move || {
+                    let res = crate::infra::autoconfig::run_auto_config(i, s, llama_port, allow_ai);
+                    let _ = tx.send(res);
+                });
             }
             Act::SyncHosts => {
                 let domains: Vec<String> = self

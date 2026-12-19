@@ -1466,4 +1466,154 @@ impl App {
             self.flyenv_modal = false;
         }
     }
+
+    /// Internal text editor modal for editing a site's Nginx/Apache/Caddy vhost config.
+    pub fn site_config_dialog(&mut self, ctx: &egui::Context) {
+        if !self.site_cfg_modal {
+            return;
+        }
+        let pal = self.pal;
+        let ind = self.setup_lang == 1;
+        let ink = title_ink(&pal, self.light, self.title_color);
+        let domain = self
+            .site_cfg_idx
+            .and_then(|i| self.sites.get(i))
+            .map(|s| s.domain.clone())
+            .unwrap_or_else(|| "site".to_string());
+        let path_str = self.site_cfg_path.display().to_string();
+
+        let mut open = true;
+        let mut close = false;
+        let mut save = false;
+        let mut revert = false;
+        let mut regen = false;
+        let mut open_ext = false;
+
+        let win = egui::Window::new(format!("site-cfg-{}", domain))
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .fixed_size(Vec2::new(680.0, 500.0))
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .open(&mut open)
+            .frame(
+                egui::Frame::window(&ctx.style())
+                    .fill(pal.card)
+                    .stroke(Stroke::new(1.0_f32, pal.border))
+                    .rounding(Rounding::same(12.0))
+                    .inner_margin(egui::Margin::same(16.0)),
+            );
+
+        win.show(ctx, |ui| {
+            ui.set_width(648.0);
+            let title = if ind {
+                format!("Editor Konfigurasi — {}", domain)
+            } else {
+                format!("Config Editor — {}", domain)
+            };
+            if modal_header(ui, &pal, ink, &title) {
+                close = true;
+            }
+            ui.label(
+                RichText::new(&path_str)
+                    .size(12.2)
+                    .monospace()
+                    .color(pal.muted),
+            );
+            ui.add_space(8.0);
+
+            egui::Frame::none()
+                .fill(pal.bg)
+                .rounding(Rounding::same(8.0))
+                .stroke(Stroke::new(1.0_f32, pal.border))
+                .inner_margin(egui::Margin::same(6.0))
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("site_cfg_editor_scroll")
+                        .max_height(340.0)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            ui.add(
+                                egui::TextEdit::multiline(&mut self.site_cfg_draft)
+                                    .font(egui::TextStyle::Monospace)
+                                    .code_editor()
+                                    .margin(egui::Margin::symmetric(10.0, 8.0))
+                                    .desired_width(f32::INFINITY)
+                                    .desired_rows(19),
+                            );
+                        });
+                });
+
+            ui.add_space(12.0);
+            ui.horizontal(|ui| {
+                if ghost_button(ui, &pal, if ind { "Muat ulang" } else { "Revert" }).clicked() {
+                    revert = true;
+                }
+                if ghost_button(ui, &pal, if ind { "Reset default" } else { "Regenerate" })
+                    .clicked()
+                {
+                    regen = true;
+                }
+                if ghost_button(ui, &pal, if ind { "Buka eksternal" } else { "Open external" })
+                    .clicked()
+                {
+                    open_ext = true;
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if primary_button(
+                        ui,
+                        &pal,
+                        if ind { "Simpan & Reload" } else { "Save & Reload" },
+                        136.0,
+                    )
+                    .clicked()
+                    {
+                        save = true;
+                    }
+                    if ghost_button(ui, &pal, if ind { "Tutup" } else { "Close" }).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        });
+
+        if save {
+            match std::fs::write(&self.site_cfg_path, &self.site_cfg_draft) {
+                Ok(()) => {
+                    self.reload_nginx_if_running();
+                    self.add_app_log(
+                        LogLevel::Info,
+                        &format!("Saved vhost config for {}", domain),
+                    );
+                    self.toast(&format!("Saved config for {} & reloaded Nginx", domain));
+                    self.site_cfg_modal = false;
+                }
+                Err(e) => {
+                    self.toast(&format!("Failed saving config: {}", e));
+                }
+            }
+        } else if revert {
+            if let Ok(text) = std::fs::read_to_string(&self.site_cfg_path) {
+                self.site_cfg_draft = text;
+                self.toast("Reverted to saved file");
+            }
+        } else if regen {
+            if let Some(idx) = self.site_cfg_idx {
+                if let Some(s) = self.sites.get(idx).cloned() {
+                    if let Ok(path) = write_vhost(&s) {
+                        self.site_cfg_path = path.clone();
+                        self.site_cfg_draft = std::fs::read_to_string(&path).unwrap_or_default();
+                        self.reload_nginx_if_running();
+                        self.toast(&format!("Regenerated default config for {}", domain));
+                    }
+                }
+            }
+        } else if open_ext {
+            if let Err(e) = crate::infra::os_open::open_file(&self.site_cfg_path) {
+                self.toast(&format!("Could not open external editor: {}", e));
+            }
+        } else if close || !open {
+            self.site_cfg_modal = false;
+        }
+    }
 }

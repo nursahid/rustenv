@@ -60,6 +60,7 @@ pub enum Act {
     ToggleSite(usize),
     OpenSite(usize),
     OpenSiteConfig(usize),
+    AutoConfigSite(usize),
     SyncHosts,
     DelCron(usize),
     ToggleCron(usize),
@@ -353,6 +354,12 @@ pub struct App {
     pub site_modal: bool,
     pub site_edit: Option<usize>,
     pub site_draft: SiteDraft,
+    pub site_cfg_modal: bool,
+    pub site_cfg_idx: Option<usize>,
+    pub site_cfg_path: PathBuf,
+    pub site_cfg_draft: String,
+    pub auto_cfg_busy: Option<usize>,
+    pub auto_cfg_rx: Option<Receiver<Result<crate::infra::autoconfig::AutoConfigResult, String>>>,
 
     pub cron: Vec<CronJob>,
     pub cron_modal: bool,
@@ -524,6 +531,12 @@ impl App {
                 ssl: false,
                 framework: 0,
             },
+            site_cfg_modal: false,
+            site_cfg_idx: None,
+            site_cfg_path: PathBuf::new(),
+            site_cfg_draft: String::new(),
+            auto_cfg_busy: None,
+            auto_cfg_rx: None,
             cron: Vec::new(),
             cron_modal: false,
             cron_draft: CronDraft {
@@ -987,7 +1000,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.6")
+                            RichText::new("RustEnv 0.2.7")
                                 .size(12.6)
                                 .color(pal.muted),
                         );
@@ -1016,6 +1029,7 @@ impl eframe::App for App {
             });
 
         self.site_dialog(ctx);
+        self.site_config_dialog(ctx);
         self.gui_dialog(ctx);
         self.cron_dialog(ctx);
         self.group_dialog(ctx);
@@ -1035,6 +1049,7 @@ impl eframe::App for App {
             || self.scaffold_rx.is_some()
             || self.browse_rx.is_some()
             || self.svc_bin_browse_rx.is_some()
+            || self.auto_cfg_rx.is_some()
             || self.port_scan_rx.is_some()
             || !self.toasts.is_empty()
             || self.toast.is_some()
