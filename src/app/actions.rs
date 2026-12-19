@@ -642,7 +642,11 @@ impl App {
                         self.cfg_draft = self.services[i].config.clone();
                         self.cfg_for = Some(i);
                     }
-                    self.svc_tab = 0;
+                    self.svc_tab = if self.services[i].id == "flutter" {
+                        5
+                    } else {
+                        0
+                    };
                 }
                 self.page = p;
             }

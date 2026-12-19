@@ -15,6 +15,9 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.8
+- **Tab `General` Khusus Layanan Flutter**: Halaman layanan **Flutter** kini memiliki dashboard **General** lengkap dengan 5 kartu status KPI (`FLUTTER`, `DART`, `CHANNEL`, `ANDROID SDK`, `ADB DEVICES`), panel **SDK Details** & **Environment** & **Doctor Snapshot** (*live* + tombol *Refresh*), **Command Center** interaktif (*Flutter SDK*, *Pub Tools*, *Build*, *Quality*, *Doctor*), serta **Console Output** gelap dengan tombol *Copy* & *Clear*.
+
 ### v0.2.7
 - **Editor Teks Konfigurasi Vhost Internal**: Klik ikon **Config** (`gear`) pada menu *Sites* kini membuka editor kode internal langsung di dalam RustEnv lengkap dengan tombol **Save & Reload**, **Revert**, **Regenerate**, dan **Open external**.
 - **Auto Config Situs (Multi-Stack + AI `llama.cpp`)**: Ikon baru **Auto Config** (`wand-magic`) pada kolom Aksi otomatis mendeteksi proyek **PHP (Laravel, CodeIgniter 4, WordPress)**, **Node.js**, **Rust**, **Python**, maupun **Static/SPA**, menyinkronkan ulang vhost & sertifikat FlyEnv, serta mengaktifkan `llama.cpp` + model default `qwen2.5-0.5b-instruct-q4_k_m.gguf` untuk bantuan konfigurasi AI jika struktur proyek tidak standar.

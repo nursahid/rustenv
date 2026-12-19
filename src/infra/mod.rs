@@ -1,6 +1,7 @@
 pub mod autoconfig;
 pub mod cron_runner;
 pub mod env_path;
+pub mod flutter;
 pub mod flyenv;
 pub mod installer;
 pub mod os_open;

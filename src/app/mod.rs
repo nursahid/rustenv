@@ -360,6 +360,12 @@ pub struct App {
     pub site_cfg_draft: String,
     pub auto_cfg_busy: Option<usize>,
     pub auto_cfg_rx: Option<Receiver<Result<crate::infra::autoconfig::AutoConfigResult, String>>>,
+    pub flutter_info: crate::infra::flutter::FlutterInfo,
+    pub flutter_scan_rx: Option<Receiver<crate::infra::flutter::FlutterInfo>>,
+    pub flutter_cmd_tab: usize,
+    pub flutter_cmd_busy: bool,
+    pub flutter_cmd_rx: Option<Receiver<String>>,
+    pub flutter_console: String,
 
     pub cron: Vec<CronJob>,
     pub cron_modal: bool,
@@ -537,6 +543,12 @@ impl App {
             site_cfg_draft: String::new(),
             auto_cfg_busy: None,
             auto_cfg_rx: None,
+            flutter_info: crate::infra::flutter::FlutterInfo::default(),
+            flutter_scan_rx: None,
+            flutter_cmd_tab: 0,
+            flutter_cmd_busy: false,
+            flutter_cmd_rx: None,
+            flutter_console: String::new(),
             cron: Vec::new(),
             cron_modal: false,
             cron_draft: CronDraft {
@@ -1000,7 +1012,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.7")
+                            RichText::new("RustEnv 0.2.8")
                                 .size(12.6)
                                 .color(pal.muted),
                         );
@@ -1050,6 +1062,8 @@ impl eframe::App for App {
             || self.browse_rx.is_some()
             || self.svc_bin_browse_rx.is_some()
             || self.auto_cfg_rx.is_some()
+            || self.flutter_scan_rx.is_some()
+            || self.flutter_cmd_rx.is_some()
             || self.port_scan_rx.is_some()
             || !self.toasts.is_empty()
             || self.toast.is_some()

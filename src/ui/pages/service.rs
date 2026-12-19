@@ -264,7 +264,12 @@ impl App {
 
         let mut want_tab: Option<usize> = None;
         ui.horizontal(|ui| {
-            let mut tabs: Vec<(&str, usize)> = vec![("Service", 0usize), ("Version", 1)];
+            let mut tabs: Vec<(&str, usize)> = Vec::new();
+            if s.id == "flutter" {
+                tabs.push(("General", 5));
+            }
+            tabs.push(("Service", 0));
+            tabs.push(("Version", 1));
             if !s.models.is_empty() {
                 tabs.push(("Models", 4));
             }
@@ -279,7 +284,18 @@ impl App {
         });
         ui.add_space(8.0);
 
-        match tab {
+        let effective_tab = if s.id == "flutter" && tab == 5 {
+            5
+        } else if s.id != "flutter" && tab == 5 {
+            0
+        } else {
+            tab
+        };
+
+        match effective_tab {
+            5 => {
+                self.tab_flutter_general(ui, &s);
+            }
             0 => {
                 egui::Frame::none()
                     .fill(pal.card)

@@ -495,5 +495,32 @@ impl App {
                 }
             }
         }
+
+        // 14. Poll background Flutter SDK scanner and Command Center output.
+        if let Some(rx) = self.flutter_scan_rx.take() {
+            match rx.try_recv() {
+                Ok(info) => {
+                    self.flutter_info = info;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.flutter_scan_rx = Some(rx);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+            }
+        }
+        if let Some(rx) = self.flutter_cmd_rx.take() {
+            match rx.try_recv() {
+                Ok(out) => {
+                    self.flutter_cmd_busy = false;
+                    self.flutter_console = out;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.flutter_cmd_rx = Some(rx);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.flutter_cmd_busy = false;
+                }
+            }
+        }
     }
 }
