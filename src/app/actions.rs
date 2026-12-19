@@ -62,6 +62,9 @@ pub fn write_vhost(site: &Site) -> Result<PathBuf, String> {
             root = root_fwd,
         )
     } else {
+        if site.ssl {
+            let _ = ensure_site_ssl_cert(&site.domain);
+        }
         let certs_dir = app_base_dir().join("data").join("certs");
         let domain_crt = certs_dir.join(format!("{}.crt", site.domain));
         let domain_key = certs_dir.join(format!("{}.key", site.domain));
@@ -88,7 +91,11 @@ pub fn write_vhost(site: &Site) -> Result<PathBuf, String> {
             .display()
             .to_string()
             .replace('\\', "/");
-        let listen_directive = resolve_nginx_listen(site.port, site.ssl);
+        let listen_directive = if site.ssl {
+            format!("{} ssl", site.port)
+        } else {
+            site.port.to_string()
+        };
         format!(
             "server {{\n    listen {listen};\n    server_name {domain};\n{ssl_block}    root \"{root}\";\n    index index.php index.html index.htm;\n\n    location / {{\n        try_files $uri $uri/ /index.php?$query_string;\n    }}\n\n    location ~ \\.php$ {{\n        include \"{fastcgi_params}\";\n        fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;\n        fastcgi_pass 127.0.0.1:9001;\n    }}\n}}\n",
             listen = listen_directive,
@@ -142,21 +149,6 @@ pub fn ensure_site_ssl_cert(domain: &str) -> Result<(), String> {
         return Ok(());
     }
     Ok(())
-}
-
-/// Choose a bindable Nginx `listen` directive, gracefully falling back from
-/// `0.0.0.0:<port>` to `127.0.0.1:<port>` or `127.0.0.1:<fallback>` when
-/// Windows reserves ports 80/443 (WSAEACCES 10013).
-fn resolve_nginx_listen(port: u16, ssl: bool) -> String {
-    let suffix = if ssl { " ssl" } else { "" };
-    if std::net::TcpListener::bind(("0.0.0.0", port)).is_ok() {
-        return format!("{}{}", port, suffix);
-    }
-    if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
-        return format!("127.0.0.1:{}{}", port, suffix);
-    }
-    let fallback = find_available_port(port);
-    format!("127.0.0.1:{}{}", fallback, suffix)
 }
 
 #[cfg(windows)]
@@ -223,6 +215,30 @@ fn sync_os_hosts(_domains: &[String]) -> Result<(), String> {
 }
 
 impl App {
+    /// If Nginx is currently running, reload its configuration so added,
+    /// edited, toggled, deleted, or FlyEnv-imported vhosts take effect right away.
+    pub fn reload_nginx_if_running(&mut self) {
+        let Some(idx) = self.services.iter().position(|s| s.id == "nginx") else {
+            return;
+        };
+        if self.services[idx].state != SvcState::Running {
+            return;
+        }
+        let svc = self.services[idx].clone();
+        match self.procs.reload_nginx(&svc) {
+            Ok(()) => {
+                self.add_app_log(LogLevel::Info, "Reloaded Nginx vhost configuration");
+            }
+            Err(e) => {
+                self.add_app_log(
+                    LogLevel::Warn,
+                    &format!("Nginx reload failed ({}); restarting Nginx", e),
+                );
+                self.apply(Act::Restart(idx));
+            }
+        }
+    }
+
     pub fn add_app_log(&mut self, level: LogLevel, text: &str) {
         let prefix = match level {
             LogLevel::Error => "error",
@@ -369,18 +385,18 @@ impl App {
             return;
         }
 
-        // If starting Nginx, resolve port 443 conflicts (e.g. api.test) and sync all enabled vhost configs.
+        // If starting Nginx, resolve port 443 conflicts ONCE and sync all enabled vhost configs uniformly.
         if svc.id == "nginx" {
+            let ssl_port = find_available_port(443);
             let mut switched: Vec<(String, u16, u16)> = Vec::new();
             for site in &mut self.sites {
                 if site.enabled && site.server.eq_ignore_ascii_case("nginx") {
-                    if site.ssl && site.port == 443 {
-                        let avail = find_available_port(443);
-                        if avail != site.port {
-                            let old = site.port;
-                            site.port = avail;
-                            switched.push((site.domain.clone(), old, avail));
-                        }
+                    if site.ssl && site.port == 443 && ssl_port != 443 {
+                        let old = site.port;
+                        site.port = ssl_port;
+                        switched.push((site.domain.clone(), old, ssl_port));
+                    }
+                    if site.ssl {
                         let _ = ensure_site_ssl_cert(&site.domain);
                     }
                     let _ = write_vhost(site);
@@ -725,6 +741,7 @@ impl App {
                     let vhost = vhost_path_for(&removed);
                     let _ = std::fs::remove_file(&vhost);
                     self.save_settings();
+                    self.reload_nginx_if_running();
                     self.add_app_log(
                         LogLevel::Info,
                         &format!(
@@ -746,6 +763,7 @@ impl App {
                         let _ = std::fs::remove_file(vhost_path_for(&site));
                     }
                     self.save_settings();
+                    self.reload_nginx_if_running();
                     self.add_app_log(
                         LogLevel::Info,
                         &format!(

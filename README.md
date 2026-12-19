@@ -15,6 +15,11 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.4
+- **Tabel Situs Responsif**: Daftar situs pada menu *Sites (Situs)* kini menggunakan tata letak tabel sejajar dengan kolom `ON`, `DOMAIN`, `ROOT DIRECTORY`, `PORT`, `SERVER`, `SSL`, dan kolom khusus **Aksi / Actions** (`Config`, `Edit`, `Open`, `Delete`) yang responsif terhadap ukuran jendela.
+- **Perbaikan Routing Vhost Impor FlyEnv**: Menyeragamkan direktif `listen` Nginx (tidak lagi tercampur `listen 443 ssl` vs `127.0.0.1:443 ssl`), menambahkan `server_names_hash_bucket_size 128`, memastikan sertifikat SSL per domain, serta **auto-reload Nginx** otomatis saat impor FlyEnv, tambah, edit, toggle, atau hapus situs sehingga setiap domain membuka proyeknya sendiri (tidak lagi jatuh ke `https://api.test`).
+- **Tampilan Console 2 Blok Responsif**: Grid layanan pada halaman *Console* kini tampil rapi dalam **2 kolom (2 blok)** penuh yang responsif (otomatis 1 kolom di layar sempit) tanpa potongan horizontal.
+
 ### v0.2.3
 - **Edit Lokasi Binary per Service**: Setiap layanan pada tab *Service* kini dilengkapi input path **Binary** yang bisa diedit langsung, tombol **Browse…** (Windows Explorer file picker native), **Save**, dan **Reset** ke default, serta tersimpan otomatis di `settings.ini`.
 

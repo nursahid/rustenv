@@ -48,6 +48,40 @@ impl ProcessManager {
         }
     }
 
+    /// Gracefully reload Nginx so newly added, edited, or imported vhosts
+    /// take effect immediately without stopping active connections.
+    pub fn reload_nginx(&self, s: &Service) -> Result<(), String> {
+        let exe = bins::program_path(s);
+        if !exe.is_file() {
+            return Err(format!("nginx binary not found at {}", exe.display()));
+        }
+        let bin_dir = exe.parent().unwrap_or_else(|| Path::new("."));
+        let svc_root = bin_dir.parent().unwrap_or(bin_dir);
+        prepare_service_runtime(s, &exe)?;
+        let conf_path = nginx_runtime_conf_path(svc_root);
+        let mut cmd = build_base_command(&exe);
+        cmd.current_dir(bin_dir)
+            .arg("-p")
+            .arg(bin_dir)
+            .arg("-c")
+            .arg(&conf_path)
+            .arg("-s")
+            .arg("reload")
+            .stdin(Stdio::null());
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let out = cmd.output().map_err(|e| format_launch_error(&exe, &e))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(if err.is_empty() {
+                "nginx -s reload failed".to_string()
+            } else {
+                err
+            });
+        }
+        Ok(())
+    }
+
     /// Spawn the real service executable (or activate a verified CLI toolchain).
     /// Returns the real OS PID on success.
     pub fn start(&mut self, s: &Service) -> Result<u32, String> {
@@ -386,7 +420,12 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
         "nginx" => {
             let _ = std::fs::create_dir_all(bin_dir.join("logs"));
             let _ = std::fs::create_dir_all(bin_dir.join("temp"));
-            let vhost_dir = svc_root.join("common").join("conf").join("vhost");
+            let vhost_dir = crate::model::app_base_dir()
+                .join("data")
+                .join("nginx")
+                .join("common")
+                .join("conf")
+                .join("vhost");
             let _ = std::fs::create_dir_all(&vhost_dir);
             let conf_path = nginx_runtime_conf_path(svc_root);
             if let Some(p) = conf_path.parent() {
@@ -408,13 +447,7 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
                 .display()
                 .to_string()
                 .replace('\\', "/");
-            let default_listen = if std::net::TcpListener::bind(("0.0.0.0", s.port)).is_ok() {
-                format!("{} default_server", s.port)
-            } else if std::net::TcpListener::bind(("127.0.0.1", s.port)).is_ok() {
-                format!("127.0.0.1:{} default_server", s.port)
-            } else {
-                "127.0.0.1:8080 default_server".to_string()
-            };
+            let default_listen = format!("{} default_server", s.port);
             let conf = format!(
                 "worker_processes 1;\n\
                  pid logs/nginx.pid;\n\
@@ -425,6 +458,7 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
                  http {{\n\
                      include \"{mime}\";\n\
                      default_type application/octet-stream;\n\
+                     server_names_hash_bucket_size 128;\n\
                      sendfile on;\n\
                      keepalive_timeout 65;\n\
                      include \"{vhost}\";\n\

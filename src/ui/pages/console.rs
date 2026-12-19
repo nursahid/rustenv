@@ -90,21 +90,15 @@ impl App {
                 },
             );
         } else {
-            let avail = ui.available_width();
-            let cols: usize = if avail > 980.0 {
-                3
-            } else if avail > 640.0 {
-                2
-            } else {
-                1
-            };
-            let gap = 10.0;
-            let card_w = ((avail - 16.0 - gap * (cols as f32 - 1.0)) / cols as f32).max(180.0);
-
-            egui::ScrollArea::both()
+            egui::ScrollArea::vertical()
                 .id_salt("console_cards")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    let avail = (ui.available_width() - 8.0).max(260.0);
+                    let cols: usize = if avail >= 660.0 { 2 } else { 1 };
+                    let gap = 12.0_f32;
+                    let card_w = ((avail - gap * (cols as f32 - 1.0)) / cols as f32).max(240.0);
+
                     for &g in &Group::ALL {
                         let idxs: Vec<usize> = list
                             .iter()

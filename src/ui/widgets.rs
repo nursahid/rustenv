@@ -575,19 +575,19 @@ pub fn card_rows(ui: &mut egui::Ui, a: CardRowsArgs<'_>, acts: &mut Vec<Act>) {
         row.push(i);
         if row.len() == a.cols {
             ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = a.gap;
                 for idx in row.drain(..) {
                     service_card(ui, a.pal, &a.services[idx], idx, a.card_w, acts);
-                    ui.add_space(a.gap);
                 }
             });
-            ui.add_space(6.0);
+            ui.add_space(8.0);
         }
     }
     if !row.is_empty() {
         ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = a.gap;
             for idx in row.drain(..) {
                 service_card(ui, a.pal, &a.services[idx], idx, a.card_w, acts);
-                ui.add_space(a.gap);
             }
         });
     }
@@ -733,80 +733,173 @@ pub fn service_card(
     acts: &mut Vec<Act>,
 ) {
     let color = state_color(pal, s.state);
+    let inner_w = (width - 26.0).max(180.0);
+    let wide_row = inner_w >= 430.0;
     egui::Frame::none()
         .fill(pal.card)
         .rounding(Rounding::same(10.0))
         .stroke(Stroke::new(1.0_f32, pal.border))
         .inner_margin(egui::Margin::symmetric(12.0, 10.0))
         .show(ui, |ui| {
-            ui.set_width(width - 26.0);
-            ui.horizontal(|ui| {
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
-                ui.painter()
-                    .rect_filled(rect, Rounding::same(9.0), s.accent.gamma_multiply(0.20));
-                icons::paint_service(
-                    ui.painter(),
-                    rect.shrink(6.0),
-                    &s.id,
-                    s.group,
-                    s.accent,
-                );
-                ui.add_space(2.0);
-                ui.vertical(|ui| {
-                    ui.label(
-                        RichText::new(s.name.as_str())
-                            .size(15.5)
-                            .strong()
-                            .color(pal.text),
-                    );
+            ui.allocate_ui_with_layout(
+                Vec2::new(inner_w, 0.0),
+                Layout::top_down(Align::Min),
+                |ui| {
+                    ui.set_width(inner_w);
                     let sub = if s.link == SvcLink::Detail {
                         format!("{} · {}", s.version(), s.port_label())
                     } else {
                         format!("{} · panel page", s.version())
                     };
-                    ui.label(RichText::new(sub).size(12.6).color(pal.muted));
-                });
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if s.link == SvcLink::Detail {
-                        pill(ui, s.state.label(), color);
+                    if wide_row {
+                        ui.horizontal(|ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(34.0), Sense::hover());
+                            ui.painter().rect_filled(
+                                rect,
+                                Rounding::same(9.0),
+                                s.accent.gamma_multiply(0.20),
+                            );
+                            icons::paint_service(
+                                ui.painter(),
+                                rect.shrink(6.0),
+                                &s.id,
+                                s.group,
+                                s.accent,
+                            );
+                            ui.add_space(2.0);
+                            ui.vertical(|ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(s.name.as_str())
+                                            .size(15.0)
+                                            .strong()
+                                            .color(pal.text),
+                                    )
+                                    .truncate(),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&sub).size(12.2).color(pal.muted),
+                                    )
+                                    .truncate(),
+                                );
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
+                                if s.link != SvcLink::Detail {
+                                    if primary_button(ui, pal, "Open", 58.0).clicked() {
+                                        acts.push(Act::Go(match s.link {
+                                            SvcLink::Chat => Page::AiChat,
+                                            SvcLink::Detail => Page::Service(idx),
+                                        }));
+                                    }
+                                    pill(ui, "page", pal.muted);
+                                } else {
+                                    if ghost_button(ui, pal, "Log").clicked() {
+                                        acts.push(Act::GoTab(idx, 3));
+                                    }
+                                    if ghost_button(ui, pal, "Config").clicked() {
+                                        acts.push(Act::GoTab(idx, 2));
+                                    }
+                                    match s.state {
+                                        SvcState::Running => {
+                                            if danger_button(ui, pal, "Stop").clicked() {
+                                                acts.push(Act::Stop(idx));
+                                            }
+                                        }
+                                        SvcState::Stopped => {
+                                            if primary_button(ui, pal, "Start", 56.0).clicked() {
+                                                acts.push(Act::Start(idx));
+                                            }
+                                        }
+                                        _ => {
+                                            ui.spinner();
+                                        }
+                                    }
+                                    pill(ui, s.state.label(), color);
+                                }
+                            });
+                        });
                     } else {
-                        pill(ui, "page", pal.muted);
+                        ui.horizontal(|ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
+                            ui.painter().rect_filled(
+                                rect,
+                                Rounding::same(9.0),
+                                s.accent.gamma_multiply(0.20),
+                            );
+                            icons::paint_service(
+                                ui.painter(),
+                                rect.shrink(6.0),
+                                &s.id,
+                                s.group,
+                                s.accent,
+                            );
+                            ui.add_space(2.0);
+                            ui.vertical(|ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(s.name.as_str())
+                                            .size(14.5)
+                                            .strong()
+                                            .color(pal.text),
+                                    )
+                                    .truncate(),
+                                );
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(&sub).size(12.0).color(pal.muted),
+                                    )
+                                    .truncate(),
+                                );
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if s.link == SvcLink::Detail {
+                                    pill(ui, s.state.label(), color);
+                                } else {
+                                    pill(ui, "page", pal.muted);
+                                }
+                            });
+                        });
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            if s.link != SvcLink::Detail {
+                                if primary_button(ui, pal, "Open", 58.0).clicked() {
+                                    acts.push(Act::Go(match s.link {
+                                        SvcLink::Chat => Page::AiChat,
+                                        SvcLink::Detail => Page::Service(idx),
+                                    }));
+                                }
+                                return;
+                            }
+                            match s.state {
+                                SvcState::Running => {
+                                    if danger_button(ui, pal, "Stop").clicked() {
+                                        acts.push(Act::Stop(idx));
+                                    }
+                                }
+                                SvcState::Stopped => {
+                                    if primary_button(ui, pal, "Start", 56.0).clicked() {
+                                        acts.push(Act::Start(idx));
+                                    }
+                                }
+                                _ => {
+                                    ui.spinner();
+                                }
+                            }
+                            if ghost_button(ui, pal, "Config").clicked() {
+                                acts.push(Act::GoTab(idx, 2));
+                            }
+                            if ghost_button(ui, pal, "Log").clicked() {
+                                acts.push(Act::GoTab(idx, 3));
+                            }
+                        });
                     }
-                });
-            });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if s.link != SvcLink::Detail {
-                    if primary_button(ui, pal, "Open", 58.0).clicked() {
-                        acts.push(Act::Go(match s.link {
-                            SvcLink::Chat => Page::AiChat,
-                            SvcLink::Detail => Page::Service(idx),
-                        }));
-                    }
-                    return;
-                }
-                match s.state {
-                    SvcState::Running => {
-                        if danger_button(ui, pal, "Stop").clicked() {
-                            acts.push(Act::Stop(idx));
-                        }
-                    }
-                    SvcState::Stopped => {
-                        if primary_button(ui, pal, "Start", 58.0).clicked() {
-                            acts.push(Act::Start(idx));
-                        }
-                    }
-                    _ => {
-                        ui.spinner();
-                    }
-                }
-                if ghost_button(ui, pal, "Config").clicked() {
-                    acts.push(Act::GoTab(idx, 2));
-                }
-                if ghost_button(ui, pal, "Log").clicked() {
-                    acts.push(Act::GoTab(idx, 3));
-                }
-            });
+                },
+            );
         });
 }
 

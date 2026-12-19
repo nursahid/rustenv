@@ -758,10 +758,12 @@ impl App {
                     self.sites[edit_idx] = site;
                 }
                 self.save_settings();
+                self.reload_nginx_if_running();
                 self.toast(&format!("Site {} updated", domain));
             } else {
                 self.sites.push(site);
                 self.save_settings();
+                self.reload_nginx_if_running();
             }
             self.site_edit = None;
             self.site_draft.domain.clear();
@@ -1361,10 +1363,16 @@ impl App {
                         .iter()
                         .any(|cur| cur.domain.eq_ignore_ascii_case(&s.domain))
                     {
+                        if s.ssl {
+                            let _ = ensure_site_ssl_cert(&s.domain);
+                        }
                         let _ = write_vhost(s);
                         self.sites.push(s.clone());
                         imported_sites += 1;
                     }
+                }
+                if imported_sites > 0 {
+                    self.reload_nginx_if_running();
                 }
             }
             if self.flyenv_imp_ollama {
