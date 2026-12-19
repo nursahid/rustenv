@@ -147,6 +147,9 @@ impl App {
                     .size(12.0)
                     .color(pal.ok),
                 );
+            } else if let Some(ref err) = self.sqlweb.last_error {
+                ui.add_space(4.0);
+                ui.label(RichText::new(err).size(12.0).color(pal.danger));
             }
         });
         ui.add_space(8.0);
@@ -161,8 +164,10 @@ impl App {
             let db_url = self.sqlweb_url_draft.trim().to_string();
             match self.sqlweb.launch(&db_url, 8089) {
                 Ok(url) => {
-                    let _ = crate::infra::os_open::open_in_browser(&url);
-                    self.toast(&format!("sql-web opened at {}", url));
+                    self.toast(&format!(
+                        "sql-web running at {} (password: {})",
+                        url, self.sqlweb.password
+                    ));
                 }
                 Err(e) => self.toast(&e),
             }
