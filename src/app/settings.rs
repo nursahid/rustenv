@@ -142,6 +142,13 @@ impl App {
                 ));
             }
         }
+        for (svc_id, path) in crate::bins::all_custom_paths() {
+            body.push_str(&format!(
+                "svc_bin={}|{}\n",
+                sanitize(&svc_id),
+                sanitize(&path.display().to_string())
+            ));
+        }
         body
     }
 
@@ -283,6 +290,13 @@ impl App {
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                "svc_bin" => {
+                    if let Some((id, path)) = val.split_once('|') {
+                        if !id.is_empty() && !path.is_empty() {
+                            crate::bins::set_custom_path(id, Some(PathBuf::from(path)));
                         }
                     }
                 }

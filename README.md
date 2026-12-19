@@ -15,6 +15,9 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.3
+- **Edit Lokasi Binary per Service**: Setiap layanan pada tab *Service* kini dilengkapi input path **Binary** yang bisa diedit langsung, tombol **Browse…** (Windows Explorer file picker native), **Save**, dan **Reset** ke default, serta tersimpan otomatis di `settings.ini`.
+
 ### v0.2.2
 - **Rustminer - Database Management (Native Desktop Window)**: Menggantikan `sql-web` dan label `rustadmin.test` dengan **Rustminer** (aplikasi desktop Rust native untuk SQLite, MySQL, MariaDB, dan PostgreSQL) yang langsung terbuka di jendela terpisah saat tombol **Open** diklik di menu Sites.
 - **Perbaikan System Tray Show Main Window**: Menggunakan background listener thread + Win32 `ShowWindow`/`SetForegroundWindow` agar klik **Show Main Window** selalu membuka jendela utama seketika.

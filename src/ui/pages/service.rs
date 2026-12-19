@@ -265,14 +265,92 @@ impl App {
                                 kv(ui, &pal, "Group", s.group.label());
                                 kv(ui, &pal, "Binary status", bin_state.word());
                                 ui.end_row();
-                                let resolved_bin = bins::program_path(&s).display().to_string();
-                                kv(ui, &pal, "Binary", &resolved_bin);
-                                ui.end_row();
                                 kv(ui, &pal, "Config file", &s.cfg_path);
                                 ui.end_row();
                                 kv(ui, &pal, "Log file", &s.log_path);
                                 ui.end_row();
                             });
+
+                        ui.add_space(10.0);
+                        ui.separator();
+                        ui.add_space(8.0);
+
+                        let resolved_bin = bins::program_path(&s).display().to_string();
+                        if self.svc_bin_for.as_deref() != Some(s.id.as_str()) {
+                            self.svc_bin_draft = resolved_bin.clone();
+                            self.svc_bin_for = Some(s.id.clone());
+                        }
+                        let has_custom = bins::custom_path(&s.id).is_some();
+                        let mut save_bin = false;
+                        let mut reset_bin = false;
+                        let mut browse_bin = false;
+
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Binary")
+                                    .size(13.1)
+                                    .color(pal.muted),
+                            );
+                            if has_custom {
+                                pill(ui, "custom", pal.accent);
+                            }
+                        });
+                        ui.add_space(4.0);
+                        ui.horizontal(|ui| {
+                            let reserve = if has_custom { 248.0 } else { 184.0 };
+                            let input_w = (ui.available_width() - reserve).max(200.0);
+                            let resp = ui.add(
+                                egui::TextEdit::singleline(&mut self.svc_bin_draft)
+                                    .margin(egui::Margin::symmetric(10.0, 6.0))
+                                    .desired_width(input_w),
+                            );
+                            if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+                                save_bin = true;
+                            }
+                            if ghost_button(ui, &pal, "Browse…").clicked() {
+                                browse_bin = true;
+                            }
+                            if primary_button(ui, &pal, "Save", 68.0).clicked() {
+                                save_bin = true;
+                            }
+                            if has_custom && ghost_button(ui, &pal, "Reset").clicked() {
+                                reset_bin = true;
+                            }
+                        });
+
+                        if browse_bin {
+                            let svc_id = s.id.clone();
+                            let init = self.svc_bin_draft.trim().to_string();
+                            let title = format!("Select binary for {}", s.name);
+                            let (tx, rx) = std::sync::mpsc::channel();
+                            self.svc_bin_browse_rx = Some(rx);
+                            std::thread::spawn(move || {
+                                let picked = crate::infra::os_open::browse_file_native(&init, &title);
+                                let _ = tx.send((svc_id, picked));
+                            });
+                        }
+                        if save_bin {
+                            let trimmed = self.svc_bin_draft.trim().to_string();
+                            if trimmed.is_empty() {
+                                bins::set_custom_path(&s.id, None);
+                                self.svc_bin_draft = bins::program_path(&s).display().to_string();
+                                self.toast(&format!("{} binary reset to default", s.name));
+                            } else {
+                                bins::set_custom_path(&s.id, Some(std::path::PathBuf::from(&trimmed)));
+                                self.toast(&format!("{} binary path saved", s.name));
+                            }
+                            self.bin_states = bins::scan(&self.services);
+                            self.bins_cached_at = self.now;
+                            self.save_settings();
+                        }
+                        if reset_bin {
+                            bins::set_custom_path(&s.id, None);
+                            self.svc_bin_draft = bins::program_path(&s).display().to_string();
+                            self.bin_states = bins::scan(&self.services);
+                            self.bins_cached_at = self.now;
+                            self.save_settings();
+                            self.toast(&format!("{} binary reset to default", s.name));
+                        }
                     });
                 ui.add_space(14.0);
                 ui.label(RichText::new("About").size(15.5).strong().color(pal.text));

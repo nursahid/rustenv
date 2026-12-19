@@ -6,7 +6,43 @@
 // app and Inno Setup installer remain completely self-contained.
 
 use crate::model::{Service, SvcLink};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
+
+static CUSTOM_BINS: OnceLock<RwLock<HashMap<String, PathBuf>>> = OnceLock::new();
+
+fn custom_map() -> &'static RwLock<HashMap<String, PathBuf>> {
+    CUSTOM_BINS.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+/// Set or clear a user-configured binary path override for one service.
+pub fn set_custom_path(svc_id: &str, path: Option<PathBuf>) {
+    if let Ok(mut map) = custom_map().write() {
+        match path {
+            Some(p) if !p.as_os_str().is_empty() => {
+                map.insert(svc_id.to_string(), p);
+            }
+            _ => {
+                map.remove(svc_id);
+            }
+        }
+    }
+}
+
+pub fn custom_path(svc_id: &str) -> Option<PathBuf> {
+    custom_map().read().ok()?.get(svc_id).cloned()
+}
+
+pub fn all_custom_paths() -> Vec<(String, PathBuf)> {
+    let mut items: Vec<(String, PathBuf)> = custom_map()
+        .read()
+        .ok()
+        .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+        .unwrap_or_default();
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+    items
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -57,14 +93,15 @@ fn launcher(s: &Service) -> PathBuf {
     dir_of(s).join(format!("start-{}.cmd", s.id))
 }
 
-/// Resolve the executable strictly inside RustEnv's own `<bins_dir>/<id>/bin/` folder.
+/// Resolve the executable (honoring any per-service custom binary override first,
+/// otherwise inside RustEnv's `<bins_dir>/<id>/bin/` folder).
 pub fn resolve_program(s: &Service) -> Option<PathBuf> {
     if s.link != SvcLink::Detail {
         return None;
     }
-    let local = dir_of(s).join(exe_name(s));
-    if local.is_file() {
-        Some(local)
+    let cand = program_path(s);
+    if cand.is_file() {
+        Some(cand)
     } else {
         None
     }
@@ -86,16 +123,41 @@ pub fn state(s: &Service) -> State {
 
 /// The folder this service's program belongs in.
 pub fn folder(s: &Service) -> PathBuf {
+    if let Some(custom) = custom_path(&s.id) {
+        if custom.is_dir() {
+            return custom;
+        }
+        if let Some(parent) = custom.parent() {
+            if !parent.as_os_str().is_empty() {
+                return parent.to_path_buf();
+            }
+        }
+    }
     dir_of(s)
 }
 
 /// The file name the program must have inside that folder.
 pub fn program_name(s: &Service) -> String {
+    if let Some(custom) = custom_path(&s.id) {
+        if !custom.is_dir() {
+            if let Some(name) = custom.file_name().and_then(|n| n.to_str()) {
+                if !name.is_empty() {
+                    return name.to_string();
+                }
+            }
+        }
+    }
     exe_name(s)
 }
 
-/// Full path to the service executable inside its bin folder.
+/// Full path to the service executable (custom override if set, else default bin folder).
 pub fn program_path(s: &Service) -> PathBuf {
+    if let Some(custom) = custom_path(&s.id) {
+        if custom.is_dir() {
+            return custom.join(exe_name(s));
+        }
+        return custom;
+    }
     dir_of(s).join(exe_name(s))
 }
 

@@ -108,3 +108,52 @@ pub fn browse_folder_native(initial_dir: &str) -> Option<String> {
         None
     }
 }
+
+/// Open the native Windows Explorer file picker dialog (`OpenFileDialog`) to pick
+/// a custom executable binary for a service.
+pub fn browse_file_native(initial_path: &str, title: &str) -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let ps = if Path::new(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe").is_file()
+        {
+            r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
+        } else {
+            "powershell.exe"
+        };
+        let init_dir = Path::new(initial_path)
+            .parent()
+            .filter(|p| p.is_dir())
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+            .replace('\'', "''");
+        let safe_title = title.replace('\'', "''");
+        let script = format!(
+            "Add-Type -AssemblyName System.Windows.Forms; \
+             $d = New-Object System.Windows.Forms.OpenFileDialog; \
+             $d.Title = '{title}'; \
+             $d.Filter = 'Executables (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|All files (*.*)|*.*'; \
+             if ('{dir}' -ne '' -and (Test-Path '{dir}')) {{ $d.InitialDirectory = '{dir}' }}; \
+             if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {{ Write-Output $d.FileName }}",
+            title = safe_title,
+            dir = init_dir
+        );
+        let out = Command::new(ps)
+            .args(["-STA", "-NoProfile", "-NonInteractive", "-Command", &script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()?;
+        let picked = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        if picked.is_empty() {
+            None
+        } else {
+            Some(picked)
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (initial_path, title);
+        None
+    }
+}

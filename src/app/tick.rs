@@ -448,5 +448,24 @@ impl App {
                 }
             }
         }
+
+        // 12. Poll native Explorer file picker for per-service custom binary path.
+        if let Some(rx) = self.svc_bin_browse_rx.take() {
+            match rx.try_recv() {
+                Ok((svc_id, Some(file_path))) => {
+                    bins::set_custom_path(&svc_id, Some(std::path::PathBuf::from(&file_path)));
+                    self.svc_bin_draft = file_path.clone();
+                    self.svc_bin_for = Some(svc_id.clone());
+                    self.bin_states = bins::scan(&self.services);
+                    self.bins_cached_at = self.now;
+                    self.save_settings();
+                    self.toast(&format!("Binary path updated: {}", file_path));
+                }
+                Ok((_, None)) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.svc_bin_browse_rx = Some(rx);
+                }
+            }
+        }
     }
 }

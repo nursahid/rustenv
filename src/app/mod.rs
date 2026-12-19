@@ -332,6 +332,9 @@ pub struct App {
     pub hidden_to_tray: bool,
     pub scaffold_rx: Option<Receiver<Result<String, String>>>,
     pub browse_rx: Option<Receiver<Option<String>>>,
+    pub svc_bin_draft: String,
+    pub svc_bin_for: Option<String>,
+    pub svc_bin_browse_rx: Option<Receiver<(String, Option<String>)>>,
     pub flyenv_modal: bool,
     pub flyenv_scan: Option<crate::infra::flyenv::FlyEnvScan>,
     pub flyenv_imp_sites: bool,
@@ -494,6 +497,9 @@ impl App {
             hidden_to_tray: false,
             scaffold_rx: None,
             browse_rx: None,
+            svc_bin_draft: String::new(),
+            svc_bin_for: None,
+            svc_bin_browse_rx: None,
             flyenv_modal: false,
             flyenv_scan: None,
             flyenv_imp_sites: true,
@@ -980,7 +986,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.2")
+                            RichText::new("RustEnv 0.2.3")
                                 .size(12.6)
                                 .color(pal.muted),
                         );
@@ -1027,6 +1033,7 @@ impl eframe::App for App {
             || self.flyenv_busy
             || self.scaffold_rx.is_some()
             || self.browse_rx.is_some()
+            || self.svc_bin_browse_rx.is_some()
             || self.port_scan_rx.is_some()
             || !self.toasts.is_empty()
             || self.toast.is_some()
