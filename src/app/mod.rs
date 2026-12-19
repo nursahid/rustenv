@@ -49,6 +49,7 @@ pub enum Act {
     StopAll,
     Install(usize, usize),
     InstallBinary(usize),
+    UninstallBinary(usize),
     SetEnv(usize),
     UnsetEnv(usize),
     Switch(usize, usize),
@@ -986,7 +987,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.4")
+                            RichText::new("RustEnv 0.2.5")
                                 .size(12.6)
                                 .color(pal.muted),
                         );

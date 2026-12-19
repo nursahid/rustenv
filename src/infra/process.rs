@@ -173,6 +173,15 @@ impl ProcessManager {
         let child = cmd.spawn().map_err(|e| format_launch_error(&exe, &e))?;
         let pid = child.id();
         self.children.insert(s.id.clone(), child);
+
+        if s.id == "mysql" || s.id == "mariadb" {
+            spawn_ensure_mysql_root(
+                exe.clone(),
+                s.port,
+                s.id == "mariadb",
+                PathBuf::from(&s.log_path),
+            );
+        }
         Ok(pid)
     }
 
@@ -642,4 +651,99 @@ fn find_llamacpp_gguf(s: &Service) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Wait briefly for MySQL/MariaDB to accept TCP connections, then verify that
+/// `root` with password `root` can authenticate on `127.0.0.1` and `localhost`.
+/// If not yet configured (e.g. first run with empty password), automatically
+/// create/update `'root'@'localhost'`, `'root'@'127.0.0.1'`, and `'root'@'%'`
+/// with password `root` and full privileges.
+fn spawn_ensure_mysql_root(exe: PathBuf, port: u16, is_mariadb: bool, log_path: PathBuf) {
+    std::thread::spawn(move || {
+        // Wait up to 15 seconds for the DB port to start listening.
+        let mut ready = false;
+        for _ in 0..30 {
+            if is_port_in_use(port) {
+                ready = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(500));
+        }
+        if !ready {
+            return;
+        }
+        let bin_dir = exe.parent().unwrap_or_else(|| Path::new("."));
+        let client_candidates: &[&str] = if is_mariadb {
+            &["mariadb.exe", "mysql.exe"]
+        } else {
+            &["mysql.exe", "mariadb.exe"]
+        };
+        let Some(client) = client_candidates
+            .iter()
+            .map(|n| bin_dir.join(n))
+            .find(|p| p.is_file())
+        else {
+            return;
+        };
+
+        let port_str = port.to_string();
+        let run_sql = |pass: Option<&str>, sql: &str| -> bool {
+            let mut c = Command::new(&client);
+            c.args([
+                "--protocol=tcp",
+                "-h",
+                "127.0.0.1",
+                "-P",
+                &port_str,
+                "-u",
+                "root",
+            ]);
+            if let Some(pw) = pass {
+                c.arg(format!("-p{}", pw));
+            }
+            c.arg("-e").arg(sql).stdin(Stdio::null());
+            #[cfg(windows)]
+            c.creation_flags(CREATE_NO_WINDOW);
+            c.output().map(|o| o.status.success()).unwrap_or(false)
+        };
+
+        // 1. Check if root/root already works.
+        if run_sql(Some("root"), "SELECT 1;") {
+            return;
+        }
+
+        // 2. Try empty password (fresh --initialize-insecure / mariadb-install-db)
+        //    and provision root@localhost, root@127.0.0.1, root@% with password 'root'.
+        let setup_sql = if is_mariadb {
+            "CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY 'root'; \
+             CREATE USER IF NOT EXISTS 'root'@'%' IDENTIFIED BY 'root'; \
+             ALTER USER IF EXISTS 'root'@'localhost' IDENTIFIED BY 'root'; \
+             ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY 'root'; \
+             ALTER USER 'root'@'%' IDENTIFIED BY 'root'; \
+             GRANT ALL PRIVILEGES ON *.* TO 'root'@'localhost' WITH GRANT OPTION; \
+             GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION; \
+             GRANT ALL PRIVILEGES ON *.* TO 'root'@'%' WITH GRANT OPTION; \
+             FLUSH PRIVILEGES;"
+        } else {
+            "CREATE USER IF NOT EXISTS 'root'@'127.0.0.1' IDENTIFIED BY 'root'; \
+             CREATE USER IF NOT EXISTS 'root'@'%' IDENTIFIED BY 'root'; \
+             ALTER USER 'root'@'localhost' IDENTIFIED BY 'root'; \
+             ALTER USER 'root'@'127.0.0.1' IDENTIFIED BY 'root'; \
+             ALTER USER 'root'@'%' IDENTIFIED BY 'root'; \
+             GRANT ALL PRIVILEGES ON *.* TO 'root'@'localhost' WITH GRANT OPTION; \
+             GRANT ALL PRIVILEGES ON *.* TO 'root'@'127.0.0.1' WITH GRANT OPTION; \
+             GRANT ALL PRIVILEGES ON *.* TO 'root'@'%' WITH GRANT OPTION; \
+             FLUSH PRIVILEGES;"
+        };
+
+        let ok = run_sql(None, setup_sql);
+        if ok {
+            if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(&log_path) {
+                let _ = writeln!(
+                    f,
+                    "[rustenv] info  Configured root user (localhost, 127.0.0.1, %) with password 'root'"
+                );
+            }
+        }
+    });
 }

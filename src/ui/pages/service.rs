@@ -172,6 +172,51 @@ impl App {
                         acts.push(Act::InstallBinary(idx));
                     }
                 } else {
+                    let ind = self.setup_lang == 1;
+                    let can_uninstall = s.state == SvcState::Stopped;
+                    let uninst_btn = egui::Button::new(
+                        RichText::new("Uninstall").size(theme::TEXT_SM).color(
+                            if can_uninstall {
+                                pal.danger
+                            } else {
+                                pal.muted
+                            },
+                        ),
+                    )
+                    .fill(if can_uninstall {
+                        pal.danger.gamma_multiply(0.10)
+                    } else {
+                        Color32::TRANSPARENT
+                    })
+                    .stroke(Stroke::new(
+                        1.0_f32,
+                        if can_uninstall {
+                            pal.danger.gamma_multiply(0.55)
+                        } else {
+                            pal.border
+                        },
+                    ))
+                    .rounding(Rounding::same(8.0));
+                    let uninst_tip = if can_uninstall {
+                        if ind {
+                            "Hapus binary & dependensi layanan ini (konfigurasi sistem bawaan tetap disimpan)"
+                        } else {
+                            "Remove this service's binaries & dependencies (preserves default system config)"
+                        }
+                    } else if ind {
+                        "Matikan layanan terlebih dahulu sebelum Uninstall"
+                    } else {
+                        "Stop the service first before uninstalling"
+                    };
+                    if ui
+                        .add_enabled(can_uninstall, uninst_btn)
+                        .on_hover_text(uninst_tip)
+                        .on_disabled_hover_text(uninst_tip)
+                        .clicked()
+                    {
+                        acts.push(Act::UninstallBinary(idx));
+                    }
+                    ui.add_space(2.0);
                     match s.state {
                         SvcState::Running => {
                             if danger_button(ui, &pal, "Stop").clicked() {

@@ -175,12 +175,30 @@ impl App {
                             if count == 0 && !filter.is_empty() {
                                 continue;
                             }
+                            let running_count = self
+                                .services
+                                .iter()
+                                .filter(|s| {
+                                    s.group == g
+                                        && s.link == SvcLink::Detail
+                                        && s.state == SvcState::Running
+                                })
+                                .count();
                             let open = if !filter.is_empty() {
                                 true
                             } else {
                                 self.nav_open[gi]
                             };
-                            if group_header(ui, &pal, group_name(g, ind), open, count).clicked() {
+                            if group_header(
+                                ui,
+                                &pal,
+                                group_name(g, ind),
+                                open,
+                                count,
+                                running_count,
+                            )
+                            .clicked()
+                            {
                                 if open {
                                     self.nav_open[gi] = false;
                                 } else {

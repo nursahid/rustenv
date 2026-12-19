@@ -2,6 +2,7 @@
 // folders, Ollama models, and default AI configuration).
 
 use crate::model::{app_base_dir, Site};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Clone)]
@@ -17,6 +18,7 @@ pub struct FlyEnvDbItem {
 pub struct FlyEnvScan {
     pub root: PathBuf,
     pub sites: Vec<Site>,
+    pub site_certs: HashMap<String, (PathBuf, PathBuf)>,
     pub db_folders: Vec<FlyEnvDbItem>,
     pub ollama_models_src: Option<PathBuf>,
     pub ollama_models_dst: PathBuf,
@@ -55,6 +57,7 @@ pub fn detect_flyenv_root() -> Option<PathBuf> {
 pub fn scan_flyenv(root: &Path) -> FlyEnvScan {
     let server_dir = root.join("server");
     let mut sites = Vec::new();
+    let mut site_certs: HashMap<String, (PathBuf, PathBuf)> = HashMap::new();
     let vhost_dir = server_dir.join("vhost");
 
     for (srv_name, sub) in [("Nginx", "nginx"), ("Apache", "apache"), ("Caddy", "caddy")] {
@@ -66,11 +69,14 @@ pub fn scan_flyenv(root: &Path) -> FlyEnvScan {
                     continue;
                 }
                 if let Ok(text) = std::fs::read_to_string(&path) {
-                    if let Some(site) = parse_flyenv_vhost(&text, srv_name) {
+                    if let Some((site, cert_pair)) = parse_flyenv_vhost_with_cert(&text, srv_name) {
                         if !sites
                             .iter()
                             .any(|s: &Site| s.domain.eq_ignore_ascii_case(&site.domain))
                         {
+                            if let Some(pair) = cert_pair {
+                                site_certs.insert(site.domain.to_ascii_lowercase(), pair);
+                            }
                             sites.push(site);
                         }
                     }
@@ -121,6 +127,7 @@ pub fn scan_flyenv(root: &Path) -> FlyEnvScan {
     FlyEnvScan {
         root: root.to_path_buf(),
         sites,
+        site_certs,
         db_folders,
         ollama_models_src,
         ollama_models_dst,
@@ -154,9 +161,21 @@ fn find_latest_matching_subdir(base: &Path, prefix: &str) -> Option<PathBuf> {
 }
 
 /// Parse a plain-text FlyEnv Nginx/Apache/Caddy vhost config into a `Site`.
+#[allow(dead_code)]
 pub fn parse_flyenv_vhost(conf: &str, server: &str) -> Option<Site> {
+    parse_flyenv_vhost_with_cert(conf, server).map(|(s, _)| s)
+}
+
+/// Parse a FlyEnv vhost config and also extract any existing `ssl_certificate`
+/// and `ssl_certificate_key` paths so trusted FlyEnv certs can be reused.
+pub fn parse_flyenv_vhost_with_cert(
+    conf: &str,
+    server: &str,
+) -> Option<(Site, Option<(PathBuf, PathBuf)>)> {
     let mut domain: Option<String> = None;
     let mut root: Option<String> = None;
+    let mut ssl_crt: Option<PathBuf> = None;
+    let mut ssl_key: Option<PathBuf> = None;
     let mut ssl = false;
     let mut port: u16 = 80;
 
@@ -166,14 +185,13 @@ pub fn parse_flyenv_vhost(conf: &str, server: &str) -> Option<Site> {
             continue;
         }
         let low = line.to_ascii_lowercase();
-        if let Some(rest) = low.strip_prefix("server_name ") {
+        if low.starts_with("server_name ") {
             let orig = line[12..].trim();
             if let Some(first) = orig.split_whitespace().next() {
                 if first.contains('.') && !first.starts_with('_') {
                     domain = Some(first.trim_matches('"').to_string());
                 }
             }
-            let _ = rest;
         } else if let Some(orig) = line
             .strip_prefix("ServerName ")
             .or_else(|| line.strip_prefix("servername "))
@@ -190,6 +208,24 @@ pub fn parse_flyenv_vhost(conf: &str, server: &str) -> Option<Site> {
                 .unwrap_or("");
             if !val.is_empty() {
                 root = Some(val.to_string());
+            }
+        } else if low.starts_with("ssl_certificate ") || low.starts_with("sslcertificatefile ") {
+            let val = line
+                .split_once(char::is_whitespace)
+                .map(|(_, v)| v.trim().trim_matches('"').trim_matches('\''))
+                .unwrap_or("");
+            if !val.is_empty() {
+                ssl_crt = Some(PathBuf::from(val));
+            }
+        } else if low.starts_with("ssl_certificate_key ")
+            || low.starts_with("sslcertificatekeyfile ")
+        {
+            let val = line
+                .split_once(char::is_whitespace)
+                .map(|(_, v)| v.trim().trim_matches('"').trim_matches('\''))
+                .unwrap_or("");
+            if !val.is_empty() {
+                ssl_key = Some(PathBuf::from(val));
             }
         } else if low.starts_with("listen ") {
             if low.contains("ssl") {
@@ -209,15 +245,22 @@ pub fn parse_flyenv_vhost(conf: &str, server: &str) -> Option<Site> {
     if ssl && port == 80 {
         port = 443;
     }
-    Some(Site {
-        domain,
-        root,
-        port,
-        server: server.to_string(),
-        ssl,
-        enabled: true,
-        remark: "FlyEnv".to_string(),
-    })
+    let cert_pair = match (ssl_crt, ssl_key) {
+        (Some(c), Some(k)) if c.is_file() && k.is_file() => Some((c, k)),
+        _ => None,
+    };
+    Some((
+        Site {
+            domain,
+            root,
+            port,
+            server: server.to_string(),
+            ssl,
+            enabled: true,
+            remark: "FlyEnv".to_string(),
+        },
+        cert_pair,
+    ))
 }
 
 /// Copy (or move if `move_files == true`) a directory recursively from FlyEnv

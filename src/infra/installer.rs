@@ -201,6 +201,59 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
     }
 }
 
+/// Remove a service's installed binary and dependency directories inside
+/// `data/<svc_id>/` while strictly preserving default system config files,
+/// vhosts, logs, and database data directories.
+pub fn uninstall_service(svc: &Service) -> Result<String, String> {
+    let svc_dir = crate::model::app_base_dir().join("data").join(&svc.id);
+    let mut removed_items = 0usize;
+
+    // 1. Remove `data/<svc_id>/bin` (keep any config files if user stored them under `common/conf` or `conf`).
+    let bin_dir = svc_dir.join("bin");
+    if bin_dir.is_dir() {
+        if let Err(e) = std::fs::remove_dir_all(&bin_dir) {
+            return Err(format!(
+                "Failed removing {} (make sure the service is stopped): {}",
+                bin_dir.display(),
+                e
+            ));
+        }
+        removed_items += 1;
+    }
+
+    // 2. Remove extracted runtime dependency directories directly under `data/<svc_id>/`,
+    //    never touching `common`, `conf`, `config`, `vhost`, `logs`, `data`, or `models`.
+    let dep_dirs = [
+        "lib", "libexec", "share", "include", "ext", "modules", "licenses", "docs", "doc",
+        "scripts", "temp", "sbin",
+    ];
+    for sub in dep_dirs {
+        let p = svc_dir.join(sub);
+        if p.is_dir() && std::fs::remove_dir_all(&p).is_ok() {
+            removed_items += 1;
+        }
+    }
+
+    // 3. Clear any custom binary override for this service if it pointed inside the removed tree.
+    if let Some(custom) = crate::bins::custom_path(&svc.id) {
+        if !custom.exists() || custom.starts_with(&svc_dir) {
+            crate::bins::set_custom_path(&svc.id, None);
+        }
+    }
+
+    if removed_items == 0 {
+        return Err(format!(
+            "No installed binary files found under {}",
+            svc_dir.display()
+        ));
+    }
+
+    Ok(format!(
+        "Uninstalled {} binaries & dependencies ({} folder(s) removed; system config preserved)",
+        svc.name, removed_items
+    ))
+}
+
 pub fn source_label(id: &str) -> &'static str {
     match source_for(id) {
         Some(InstallSource::DirectExe { .. }) => "direct binary download",

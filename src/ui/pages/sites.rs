@@ -145,19 +145,34 @@ impl App {
             );
         } else {
             let avail_w = ui.available_width().max(320.0);
-            let min_table_w = 740.0_f32;
+            let min_table_w = 820.0_f32;
             let table_w = avail_w.max(min_table_w);
-            let inner_pad = 24.0_f32;
-            let col_gap = 8.0_f32;
-            let w_on = 34.0_f32;
-            let w_port = 52.0_f32;
-            let w_srv = 64.0_f32;
-            let w_ssl = 54.0_f32;
-            let w_act = 236.0_f32;
-            let fixed_sum = w_on + w_port + w_srv + w_ssl + w_act + col_gap * 6.0 + inner_pad;
-            let flex = (table_w - fixed_sum).max(220.0);
-            let w_domain = (flex * 0.44).max(130.0);
-            let w_root = (flex - w_domain).max(90.0);
+            let w_on = 46.0_f32;
+            let w_port = 64.0_f32;
+            let w_srv = 78.0_f32;
+            let w_ssl = 68.0_f32;
+            let w_act = 252.0_f32;
+            let fixed_sum = w_on + w_port + w_srv + w_ssl + w_act;
+            let flex = (table_w - fixed_sum).max(260.0);
+            let w_domain = (flex * 0.44).max(160.0);
+            let w_root = (flex - w_domain).max(100.0);
+
+            let cols: [f32; 7] = [w_on, w_domain, w_root, w_port, w_srv, w_ssl, w_act];
+            let mut col_x = [0.0_f32; 7];
+            let mut acc = 0.0_f32;
+            for c in 0..7 {
+                col_x[c] = acc;
+                acc += cols[c];
+            }
+            let headers = [
+                "ON",
+                "DOMAIN",
+                "ROOT DIRECTORY",
+                "PORT",
+                "SERVER",
+                "SSL",
+                if ind { "AKSI" } else { "ACTIONS" },
+            ];
             let sites_snap = self.sites.clone();
 
             egui::ScrollArea::horizontal()
@@ -171,233 +186,270 @@ impl App {
                         .inner_margin(egui::Margin::ZERO)
                         .show(ui, |ui| {
                             ui.set_width(table_w);
-                            ui.spacing_mut().item_spacing.y = 0.0;
+                            ui.spacing_mut().item_spacing = Vec2::ZERO;
 
-                            // Table header bar
-                            egui::Frame::none()
-                                .fill(pal.card2)
-                                .rounding(Rounding {
+                            // <thead> row with exact column rects
+                            let head_h = 36.0_f32;
+                            let (head_rect, _) =
+                                ui.allocate_exact_size(Vec2::new(table_w, head_h), Sense::hover());
+                            ui.painter().rect_filled(
+                                head_rect,
+                                Rounding {
                                     nw: 10.0,
                                     ne: 10.0,
                                     sw: 0.0,
                                     se: 0.0,
-                                })
-                                .inner_margin(egui::Margin::symmetric(12.0, 9.0))
-                                .show(ui, |ui| {
-                                    ui.set_width(table_w - inner_pad);
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = col_gap;
-                                        let hdr = |ui: &mut egui::Ui, w: f32, text: &str| {
-                                            ui.allocate_ui_with_layout(
-                                                Vec2::new(w, 16.0),
-                                                Layout::left_to_right(Align::Center),
-                                                |ui| {
-                                                    ui.label(
-                                                        RichText::new(text)
-                                                            .size(10.0)
-                                                            .color(pal.muted)
-                                                            .strong(),
-                                                    );
-                                                },
-                                            );
-                                        };
-                                        hdr(ui, w_on, "ON");
-                                        hdr(ui, w_domain, "DOMAIN");
-                                        hdr(ui, w_root, "ROOT DIRECTORY");
-                                        hdr(ui, w_port, "PORT");
-                                        hdr(ui, w_srv, "SERVER");
-                                        hdr(ui, w_ssl, "SSL");
-                                        hdr(ui, w_act, if ind { "AKSI" } else { "ACTIONS" });
-                                    });
-                                });
+                                },
+                                pal.card2,
+                            );
+                            ui.painter().line_segment(
+                                [
+                                    egui::pos2(head_rect.min.x, head_rect.max.y),
+                                    egui::pos2(head_rect.max.x, head_rect.max.y),
+                                ],
+                                Stroke::new(1.0_f32, pal.border),
+                            );
+                            for c in 0..7 {
+                                if c > 0 {
+                                    let vx = head_rect.min.x + col_x[c];
+                                    ui.painter().line_segment(
+                                        [
+                                            egui::pos2(vx, head_rect.min.y),
+                                            egui::pos2(vx, head_rect.max.y),
+                                        ],
+                                        Stroke::new(1.0_f32, pal.border.gamma_multiply(0.45)),
+                                    );
+                                }
+                                let cell_rect = egui::Rect::from_min_size(
+                                    egui::pos2(head_rect.min.x + col_x[c], head_rect.min.y),
+                                    Vec2::new(cols[c], head_h),
+                                )
+                                .shrink2(Vec2::new(10.0, 0.0));
+                                let mut cell = ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .max_rect(cell_rect)
+                                        .layout(Layout::left_to_right(Align::Center)),
+                                );
+                                cell.set_clip_rect(cell_rect);
+                                cell.label(
+                                    RichText::new(headers[c])
+                                        .size(10.5)
+                                        .color(pal.muted)
+                                        .strong(),
+                                );
+                            }
 
-                            // Header divider
-                            let (div_rect, _) =
-                                ui.allocate_exact_size(Vec2::new(table_w, 1.0), Sense::hover());
-                            ui.painter().rect_filled(div_rect, 0.0, pal.border);
-
-                            // Table body rows
+                            // <tbody> rows inside vertical scroll
                             egui::ScrollArea::vertical()
                                 .id_salt("sites_table_vscroll")
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| {
-                                    ui.spacing_mut().item_spacing.y = 0.0;
+                                    ui.spacing_mut().item_spacing = Vec2::ZERO;
+                                    let row_h = 44.0_f32;
                                     for (i, s) in sites_snap.into_iter().enumerate() {
-                                        let row_bg = if i % 2 == 1 {
-                                            pal.card2.gamma_multiply(0.35)
+                                        let (row_rect, row_resp) = ui.allocate_exact_size(
+                                            Vec2::new(table_w, row_h),
+                                            Sense::hover(),
+                                        );
+                                        let bg = if row_resp.hovered() {
+                                            pal.card2.gamma_multiply(0.65)
+                                        } else if i % 2 == 1 {
+                                            pal.card2.gamma_multiply(0.28)
                                         } else {
                                             pal.card
                                         };
-                                        egui::Frame::none()
-                                            .fill(row_bg)
-                                            .inner_margin(egui::Margin::symmetric(12.0, 8.0))
-                                            .show(ui, |ui| {
-                                                ui.set_width(table_w - inner_pad);
-                                                ui.horizontal(|ui| {
-                                                    ui.spacing_mut().item_spacing.x = col_gap;
-                                                    let row_h = 28.0_f32;
-
-                                                    // ON
-                                                    ui.allocate_ui_with_layout(
-                                                        Vec2::new(w_on, row_h),
-                                                        Layout::left_to_right(Align::Center),
-                                                        |ui| {
-                                                            let mut on = s.enabled;
-                                                            if ui.checkbox(&mut on, "").changed() {
-                                                                acts.push(Act::ToggleSite(i));
-                                                            }
-                                                        },
-                                                    );
-
-                                                    // DOMAIN + remark pill
-                                                    ui.allocate_ui_with_layout(
-                                                        Vec2::new(w_domain, row_h),
-                                                        Layout::left_to_right(Align::Center),
-                                                        |ui| {
-                                                            ui.spacing_mut().item_spacing.x = 6.0;
-                                                            let lbl = egui::Label::new(
-                                                                RichText::new(s.domain.as_str())
-                                                                    .size(14.0)
-                                                                    .strong()
-                                                                    .color(if s.enabled {
-                                                                        pal.text
-                                                                    } else {
-                                                                        pal.muted
-                                                                    }),
-                                                            )
-                                                            .truncate();
-                                                            ui.add(lbl).on_hover_text(&s.domain);
-                                                            if !s.remark.is_empty() {
-                                                                pill(ui, &s.remark, pal.muted);
-                                                            }
-                                                        },
-                                                    );
-
-                                                    // ROOT DIRECTORY
-                                                    ui.allocate_ui_with_layout(
-                                                        Vec2::new(w_root, row_h),
-                                                        Layout::left_to_right(Align::Center),
-                                                        |ui| {
-                                                            let lbl = egui::Label::new(
-                                                                RichText::new(s.root.as_str())
-                                                                    .size(12.8)
-                                                                    .color(pal.muted),
-                                                            )
-                                                            .truncate();
-                                                            ui.add(lbl).on_hover_text(&s.root);
-                                                        },
-                                                    );
-
-                                                    // PORT
-                                                    ui.allocate_ui_with_layout(
-                                                        Vec2::new(w_port, row_h),
-                                                        Layout::left_to_right(Align::Center),
-                                                        |ui| {
-                                                            ui.label(
-                                                                RichText::new(s.port.to_string())
-                                                                    .size(13.0)
-                                                                    .color(pal.muted),
-                                                            );
-                                                        },
-                                                    );
-
-                                                    // SERVER
-                                                    ui.allocate_ui_with_layout(
-                                                        Vec2::new(w_srv, row_h),
-                                                        Layout::left_to_right(Align::Center),
-                                                        |ui| {
-                                                            ui.label(
-                                                                RichText::new(s.server.as_str())
-                                                                    .size(13.0)
-                                                                    .color(pal.muted),
-                                                            );
-                                                        },
-                                                    );
-
-                                                    // SSL
-                                                    ui.allocate_ui_with_layout(
-                                                        Vec2::new(w_ssl, row_h),
-                                                        Layout::left_to_right(Align::Center),
-                                                        |ui| {
-                                                            ui.label(
-                                                                RichText::new(if s.ssl {
-                                                                    "https"
-                                                                } else {
-                                                                    "http"
-                                                                })
-                                                                .size(13.0)
-                                                                .color(if s.ssl {
-                                                                    pal.ok
-                                                                } else {
-                                                                    pal.muted
-                                                                }),
-                                                            );
-                                                        },
-                                                    );
-
-                                                    // AKSI / ACTIONS
-                                                    ui.allocate_ui_with_layout(
-                                                        Vec2::new(w_act, row_h),
-                                                        Layout::left_to_right(Align::Center),
-                                                        |ui| {
-                                                            ui.spacing_mut().item_spacing.x = 5.0;
-                                                            if ghost_button(ui, &pal, "Config")
-                                                                .clicked()
-                                                            {
-                                                                acts.push(Act::OpenSiteConfig(i));
-                                                            }
-                                                            if ghost_button(ui, &pal, "Edit")
-                                                                .clicked()
-                                                            {
-                                                                self.site_edit = Some(i);
-                                                                self.site_draft.domain =
-                                                                    s.domain.clone();
-                                                                self.site_draft.root =
-                                                                    s.root.clone();
-                                                                self.site_draft.port =
-                                                                    s.port.to_string();
-                                                                self.site_draft.server = if s
-                                                                    .server
-                                                                    .eq_ignore_ascii_case("apache")
-                                                                {
-                                                                    1
-                                                                } else if s
-                                                                    .server
-                                                                    .eq_ignore_ascii_case("caddy")
-                                                                {
-                                                                    2
-                                                                } else {
-                                                                    0
-                                                                };
-                                                                self.site_draft.ssl = s.ssl;
-                                                                self.site_draft.framework = 0;
-                                                                self.site_modal = true;
-                                                            }
-                                                            if ghost_button(ui, &pal, "Open")
-                                                                .clicked()
-                                                            {
-                                                                acts.push(Act::OpenSite(i));
-                                                            }
-                                                            if danger_button(ui, &pal, "Delete")
-                                                                .clicked()
-                                                            {
-                                                                acts.push(Act::DelSite(i));
-                                                            }
-                                                        },
-                                                    );
-                                                });
-                                            });
-
-                                        // Row divider
-                                        let (rdiv, _) = ui.allocate_exact_size(
-                                            Vec2::new(table_w, 1.0),
-                                            Sense::hover(),
+                                        ui.painter().rect_filled(row_rect, 0.0, bg);
+                                        ui.painter().line_segment(
+                                            [
+                                                egui::pos2(row_rect.min.x, row_rect.max.y),
+                                                egui::pos2(row_rect.max.x, row_rect.max.y),
+                                            ],
+                                            Stroke::new(1.0_f32, pal.border.gamma_multiply(0.55)),
                                         );
-                                        ui.painter().rect_filled(
-                                            rdiv,
-                                            0.0,
-                                            pal.border.gamma_multiply(0.55),
-                                        );
+
+                                        for &cx in col_x.iter().skip(1) {
+                                            let vx = row_rect.min.x + cx;
+                                            ui.painter().line_segment(
+                                                [
+                                                    egui::pos2(vx, row_rect.min.y),
+                                                    egui::pos2(vx, row_rect.max.y),
+                                                ],
+                                                Stroke::new(
+                                                    1.0_f32,
+                                                    pal.border.gamma_multiply(0.30),
+                                                ),
+                                            );
+                                        }
+
+                                        let make_cell = |c: usize| {
+                                            egui::Rect::from_min_size(
+                                                egui::pos2(
+                                                    row_rect.min.x + col_x[c],
+                                                    row_rect.min.y,
+                                                ),
+                                                Vec2::new(cols[c], row_h),
+                                            )
+                                            .shrink2(Vec2::new(10.0, 0.0))
+                                        };
+
+                                        // Col 0: ON
+                                        {
+                                            let r = make_cell(0);
+                                            let mut cell = ui.new_child(
+                                                egui::UiBuilder::new()
+                                                    .max_rect(r)
+                                                    .layout(Layout::left_to_right(Align::Center)),
+                                            );
+                                            cell.set_clip_rect(r);
+                                            let mut on = s.enabled;
+                                            if cell.checkbox(&mut on, "").changed() {
+                                                acts.push(Act::ToggleSite(i));
+                                            }
+                                        }
+
+                                        // Col 1: DOMAIN + remark pill
+                                        {
+                                            let r = make_cell(1);
+                                            let mut cell = ui.new_child(
+                                                egui::UiBuilder::new()
+                                                    .max_rect(r)
+                                                    .layout(Layout::left_to_right(Align::Center)),
+                                            );
+                                            cell.set_clip_rect(r);
+                                            cell.spacing_mut().item_spacing.x = 6.0;
+                                            if !s.remark.is_empty() {
+                                                pill(&mut cell, &s.remark, pal.muted);
+                                            }
+                                            cell.add(
+                                                egui::Label::new(
+                                                    RichText::new(s.domain.as_str())
+                                                        .size(13.8)
+                                                        .strong()
+                                                        .color(if s.enabled {
+                                                            pal.text
+                                                        } else {
+                                                            pal.muted
+                                                        }),
+                                                )
+                                                .truncate(),
+                                            )
+                                            .on_hover_text(&s.domain);
+                                        }
+
+                                        // Col 2: ROOT DIRECTORY
+                                        {
+                                            let r = make_cell(2);
+                                            let mut cell = ui.new_child(
+                                                egui::UiBuilder::new()
+                                                    .max_rect(r)
+                                                    .layout(Layout::left_to_right(Align::Center)),
+                                            );
+                                            cell.set_clip_rect(r);
+                                            cell.add(
+                                                egui::Label::new(
+                                                    RichText::new(s.root.as_str())
+                                                        .size(12.6)
+                                                        .color(pal.muted),
+                                                )
+                                                .truncate(),
+                                            )
+                                            .on_hover_text(&s.root);
+                                        }
+
+                                        // Col 3: PORT
+                                        {
+                                            let r = make_cell(3);
+                                            let mut cell = ui.new_child(
+                                                egui::UiBuilder::new()
+                                                    .max_rect(r)
+                                                    .layout(Layout::left_to_right(Align::Center)),
+                                            );
+                                            cell.set_clip_rect(r);
+                                            cell.label(
+                                                RichText::new(s.port.to_string())
+                                                    .size(13.0)
+                                                    .color(pal.muted),
+                                            );
+                                        }
+
+                                        // Col 4: SERVER
+                                        {
+                                            let r = make_cell(4);
+                                            let mut cell = ui.new_child(
+                                                egui::UiBuilder::new()
+                                                    .max_rect(r)
+                                                    .layout(Layout::left_to_right(Align::Center)),
+                                            );
+                                            cell.set_clip_rect(r);
+                                            cell.label(
+                                                RichText::new(s.server.as_str())
+                                                    .size(13.0)
+                                                    .color(pal.muted),
+                                            );
+                                        }
+
+                                        // Col 5: SSL
+                                        {
+                                            let r = make_cell(5);
+                                            let mut cell = ui.new_child(
+                                                egui::UiBuilder::new()
+                                                    .max_rect(r)
+                                                    .layout(Layout::left_to_right(Align::Center)),
+                                            );
+                                            cell.set_clip_rect(r);
+                                            cell.label(
+                                                RichText::new(if s.ssl {
+                                                    "https"
+                                                } else {
+                                                    "http"
+                                                })
+                                                .size(13.0)
+                                                .color(if s.ssl {
+                                                    pal.ok
+                                                } else {
+                                                    pal.muted
+                                                }),
+                                            );
+                                        }
+
+                                        // Col 6: AKSI / ACTIONS
+                                        {
+                                            let r = make_cell(6);
+                                            let mut cell = ui.new_child(
+                                                egui::UiBuilder::new()
+                                                    .max_rect(r)
+                                                    .layout(Layout::left_to_right(Align::Center)),
+                                            );
+                                            cell.set_clip_rect(r);
+                                            cell.spacing_mut().item_spacing.x = 5.0;
+                                            if ghost_button(&mut cell, &pal, "Config").clicked() {
+                                                acts.push(Act::OpenSiteConfig(i));
+                                            }
+                                            if ghost_button(&mut cell, &pal, "Edit").clicked() {
+                                                self.site_edit = Some(i);
+                                                self.site_draft.domain = s.domain.clone();
+                                                self.site_draft.root = s.root.clone();
+                                                self.site_draft.port = s.port.to_string();
+                                                self.site_draft.server =
+                                                    if s.server.eq_ignore_ascii_case("apache") {
+                                                        1
+                                                    } else if s.server.eq_ignore_ascii_case("caddy")
+                                                    {
+                                                        2
+                                                    } else {
+                                                        0
+                                                    };
+                                                self.site_draft.ssl = s.ssl;
+                                                self.site_draft.framework = 0;
+                                                self.site_modal = true;
+                                            }
+                                            if ghost_button(&mut cell, &pal, "Open").clicked() {
+                                                acts.push(Act::OpenSite(i));
+                                            }
+                                            if danger_button(&mut cell, &pal, "Delete").clicked() {
+                                                acts.push(Act::DelSite(i));
+                                            }
+                                        }
                                     }
                                 });
                         });

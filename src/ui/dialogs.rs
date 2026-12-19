@@ -1357,6 +1357,8 @@ impl App {
         if do_import {
             let mut imported_sites = 0usize;
             if self.flyenv_imp_sites {
+                let certs_dir = crate::model::app_base_dir().join("data").join("certs");
+                let _ = std::fs::create_dir_all(&certs_dir);
                 for s in &scan.sites {
                     if !self
                         .sites
@@ -1364,6 +1366,18 @@ impl App {
                         .any(|cur| cur.domain.eq_ignore_ascii_case(&s.domain))
                     {
                         if s.ssl {
+                            if let Some((src_crt, src_key)) =
+                                scan.site_certs.get(&s.domain.to_ascii_lowercase())
+                            {
+                                let _ = std::fs::copy(
+                                    src_crt,
+                                    certs_dir.join(format!("{}.crt", s.domain)),
+                                );
+                                let _ = std::fs::copy(
+                                    src_key,
+                                    certs_dir.join(format!("{}.key", s.domain)),
+                                );
+                            }
                             let _ = ensure_site_ssl_cert(&s.domain);
                         }
                         let _ = write_vhost(s);

@@ -421,6 +421,7 @@ pub fn group_header(
     label: &str,
     open: bool,
     count: usize,
+    running: usize,
 ) -> egui::Response {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
@@ -430,16 +431,30 @@ pub fn group_header(
         Align2::LEFT_CENTER,
         chev,
         FontId::new(10.0, egui::FontFamily::Name("fa-solid".into())),
-        pal.muted,
+        if running > 0 { pal.ok } else { pal.muted },
     );
     ui.painter().text(
         rect.min + Vec2::new(18.0, 13.0),
         Align2::LEFT_CENTER,
         label,
         FontId::proportional(13.5),
-        pal.muted,
+        if running > 0 { pal.text } else { pal.muted },
     );
-    if count > 0 {
+    if running > 0 {
+        let count_text = format!("{}/{}", running, count);
+        ui.painter().circle_filled(
+            egui::pos2(rect.max.x - 36.0, rect.center().y),
+            3.8,
+            pal.ok,
+        );
+        ui.painter().text(
+            rect.max - Vec2::new(4.0, 13.0),
+            Align2::RIGHT_CENTER,
+            count_text,
+            FontId::proportional(11.5),
+            pal.ok,
+        );
+    } else if count > 0 {
         ui.painter().text(
             rect.max - Vec2::new(4.0, 13.0),
             Align2::RIGHT_CENTER,
@@ -501,15 +516,25 @@ pub fn nav_row_service(
 ) -> egui::Response {
     let w = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, theme::ROW_H), Sense::click());
+    let is_running = dot == Some(pal.ok);
     let bg = if active {
         pal.accent_soft
     } else if resp.hovered() {
         pal.card2
+    } else if is_running {
+        pal.ok.gamma_multiply(0.08)
     } else {
         Color32::TRANSPARENT
     };
     ui.painter()
         .rect_filled(rect, Rounding::same(theme::RADIUS_SM), bg);
+    if is_running {
+        let bar = egui::Rect::from_min_size(
+            egui::pos2(rect.min.x + 1.0, rect.min.y + 6.0),
+            Vec2::new(3.0, rect.height() - 12.0),
+        );
+        ui.painter().rect_filled(bar, Rounding::same(2.0), pal.ok);
+    }
     let icon = egui::Rect::from_min_size(
         egui::pos2(rect.min.x + 9.0, rect.center().y - 12.0),
         Vec2::splat(24.0),
@@ -525,8 +550,9 @@ pub fn nav_row_service(
         pal.text,
     );
     if let Some(c) = dot {
-        ui.painter()
-            .circle_filled(egui::pos2(rect.max.x - 10.0, rect.center().y), 3.5, c);
+        let center = egui::pos2(rect.max.x - 10.0, rect.center().y);
+        ui.painter().circle_filled(center, 7.0, c.gamma_multiply(0.22));
+        ui.painter().circle_filled(center, 4.2, c);
     }
     resp
 }

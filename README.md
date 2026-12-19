@@ -15,6 +15,13 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.5
+- **Tabel Situs Presisi (HTML-Style Table)**: Kolom `ON`, `DOMAIN`, `ROOT DIRECTORY`, `PORT`, `SERVER`, `SSL`, dan **AKSI** pada halaman *Sites* kini memakai koordinat kolom tetap (*pixel-exact cell rects*) dengan garis pembatas kolom & baris rapi, sehingga tidak lagi berantakan.
+- **Sertifikat SSL Terpercaya per Domain + Impor Sertifikat FlyEnv**: Otomatis menyalin sertifikat SSL tepercaya dari FlyEnv saat impor, atau membuat sertifikat SAN per-domain bertanda tangan **RustEnv Local Dev Root CA** (otomatis dipasang ke *CurrentUser Root Store*) agar peringatan *"Your connection is not private"* hilang.
+- **Auto-Setup User `root` / `root` MySQL & MariaDB**: Setiap kali MySQL atau MariaDB pertama kali dijalankan maupun diaktifkan kembali, RustEnv otomatis memverifikasi dan memastikan user `'root'@'localhost'`, `'root'@'127.0.0.1'`, dan `'root'@'%'` tersedia dengan password `root` dan hak akses penuh.
+- **Indikator Hijau Sidebar Layanan Aktif**: Layanan yang sedang berjalan kini ditandai bar hijau + titik hijau bercahaya, dan grup sidebar menampilkan titik & jumlah layanan aktif berwarna hijau meski grup sedang tertutup.
+- **Tombol Uninstall per Layanan**: Setiap layanan terpasang memiliki tombol **Uninstall** untuk menghapus binary & dependensinya sambil mempertahankan file konfigurasi sistem bawaan; tombol hanya aktif saat layanan dalam keadaan mati (*Stopped*).
+
 ### v0.2.4
 - **Tabel Situs Responsif**: Daftar situs pada menu *Sites (Situs)* kini menggunakan tata letak tabel sejajar dengan kolom `ON`, `DOMAIN`, `ROOT DIRECTORY`, `PORT`, `SERVER`, `SSL`, dan kolom khusus **Aksi / Actions** (`Config`, `Edit`, `Open`, `Delete`) yang responsif terhadap ukuran jendela.
 - **Perbaikan Routing Vhost Impor FlyEnv**: Menyeragamkan direktif `listen` Nginx (tidak lagi tercampur `listen 443 ssl` vs `127.0.0.1:443 ssl`), menambahkan `server_names_hash_bucket_size 128`, memastikan sertifikat SSL per domain, serta **auto-reload Nginx** otomatis saat impor FlyEnv, tambah, edit, toggle, atau hapus situs sehingga setiap domain membuka proyeknya sendiri (tidak lagi jatuh ke `https://api.test`).

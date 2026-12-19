@@ -130,19 +130,148 @@ pub fn find_available_port(preferred: u16) -> u16 {
     preferred
 }
 
+/// Locate an `openssl.exe` binary on Windows (bundled Git for Windows or PATH).
+#[cfg(windows)]
+fn find_openssl_exe() -> Option<PathBuf> {
+    let candidates = [
+        r"C:\Program Files\Git\usr\bin\openssl.exe",
+        r"C:\Program Files\Git\mingw64\bin\openssl.exe",
+        r"C:\Program Files (x86)\Git\usr\bin\openssl.exe",
+    ];
+    for c in candidates {
+        let p = PathBuf::from(c);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    if let Ok(path_env) = std::env::var("PATH") {
+        for dir in std::env::split_paths(&path_env) {
+            let p = dir.join("openssl.exe");
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Ensure a local RustEnv Root CA exists in `data/certs/rustenv-ca.{crt,key}`
+/// and is trusted in the current user's Windows Root certificate store.
+#[cfg(windows)]
+fn ensure_local_root_ca(openssl: &std::path::Path, certs_dir: &std::path::Path) -> Option<(PathBuf, PathBuf)> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    let ca_crt = certs_dir.join("rustenv-ca.crt");
+    let ca_key = certs_dir.join("rustenv-ca.key");
+    if !ca_crt.is_file() || !ca_key.is_file() {
+        let st = std::process::Command::new(openssl)
+            .args([
+                "req",
+                "-x509",
+                "-newkey",
+                "rsa:2048",
+                "-nodes",
+                "-days",
+                "3650",
+                "-subj",
+                "/CN=RustEnv Local Dev Root CA/O=RustEnv",
+                "-keyout",
+            ])
+            .arg(&ca_key)
+            .arg("-out")
+            .arg(&ca_crt)
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .ok()?;
+        if !st.success() {
+            return None;
+        }
+        // Install RustEnv Root CA into CurrentUser\Root (trusted by Chrome/Edge, no admin prompt).
+        let _ = std::process::Command::new(r"C:\Windows\System32\certutil.exe")
+            .args(["-user", "-addstore", "Root"])
+            .arg(&ca_crt)
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+    Some((ca_crt, ca_key))
+}
+
 /// Ensure a TLS certificate & key pair exist in `data/certs/<domain>.{crt,key}`.
-/// Falls back to copying the bundled local dev cert (`api.test.{crt,key}`) if
-/// OpenSSL is not installed so SSL vhosts activate immediately without errors.
+/// Generates a real SAN certificate (`DNS:<domain>`) signed by RustEnv Local Root CA
+/// when OpenSSL is available so Chrome/Edge does not show "Your connection is not private".
 pub fn ensure_site_ssl_cert(domain: &str) -> Result<(), String> {
     let certs_dir = app_base_dir().join("data").join("certs");
     let _ = std::fs::create_dir_all(&certs_dir);
     let crt = certs_dir.join(format!("{}.crt", domain));
     let key = certs_dir.join(format!("{}.key", domain));
-    if crt.is_file() && key.is_file() {
-        return Ok(());
-    }
     let fallback_crt = certs_dir.join("api.test.crt");
     let fallback_key = certs_dir.join("api.test.key");
+
+    // If a real domain-specific cert already exists (not just a copy of api.test.crt), keep it.
+    let is_stale_copy = domain != "api.test"
+        && crt.is_file()
+        && fallback_crt.is_file()
+        && std::fs::read(&crt).ok() == std::fs::read(&fallback_crt).ok();
+
+    if crt.is_file() && key.is_file() && !is_stale_copy {
+        return Ok(());
+    }
+
+    #[cfg(windows)]
+    if let Some(openssl) = find_openssl_exe() {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        if let Some((ca_crt, ca_key)) = ensure_local_root_ca(&openssl, &certs_dir) {
+            let csr = certs_dir.join(format!("{}.csr", domain));
+            let ext = certs_dir.join(format!("{}.ext", domain));
+            let ext_body = format!(
+                "authorityKeyIdentifier=keyid,issuer\n\
+                 basicConstraints=CA:FALSE\n\
+                 keyUsage=digitalSignature,nonRepudiation,keyEncipherment,dataEncipherment\n\
+                 extendedKeyUsage=serverAuth\n\
+                 subjectAltName=DNS:{d},DNS:*.{d}\n",
+                d = domain
+            );
+            let _ = std::fs::write(&ext, ext_body);
+            let gen_csr = std::process::Command::new(&openssl)
+                .args([
+                    "req",
+                    "-newkey",
+                    "rsa:2048",
+                    "-nodes",
+                    "-subj",
+                    &format!("/CN={}", domain),
+                    "-keyout",
+                ])
+                .arg(&key)
+                .arg("-out")
+                .arg(&csr)
+                .creation_flags(CREATE_NO_WINDOW)
+                .status();
+            if gen_csr.map(|s| s.success()).unwrap_or(false) {
+                let sign = std::process::Command::new(&openssl)
+                    .args(["x509", "-req", "-days", "825", "-CAcreateserial", "-in"])
+                    .arg(&csr)
+                    .arg("-CA")
+                    .arg(&ca_crt)
+                    .arg("-CAkey")
+                    .arg(&ca_key)
+                    .arg("-extfile")
+                    .arg(&ext)
+                    .arg("-out")
+                    .arg(&crt)
+                    .creation_flags(CREATE_NO_WINDOW)
+                    .status();
+                let _ = std::fs::remove_file(&csr);
+                let _ = std::fs::remove_file(&ext);
+                if sign.map(|s| s.success()).unwrap_or(false) && crt.is_file() && key.is_file() {
+                    return Ok(());
+                }
+            }
+        }
+    }
+
     if fallback_crt.is_file() && fallback_key.is_file() {
         let _ = std::fs::copy(&fallback_crt, &crt);
         let _ = std::fs::copy(&fallback_key, &key);
@@ -581,6 +710,43 @@ impl App {
                 );
                 self.toast(&format!("Installing {}…", svc.name));
                 self.installer.install(&svc, target_dir, proxy);
+            }
+            Act::UninstallBinary(i) => {
+                let Some(svc) = self.services.get(i).cloned() else {
+                    return;
+                };
+                if svc.state != SvcState::Stopped {
+                    self.toast(&format!(
+                        "Stop {} first before uninstalling",
+                        svc.name
+                    ));
+                    return;
+                }
+                let bin_dir = bins::folder(&svc);
+                match installer::uninstall_service(&svc) {
+                    Ok(msg) => {
+                        if env_path::contains_dir(&self.user_env_paths, &bin_dir) {
+                            let _ = env_path::remove_from_user_env(&bin_dir);
+                            self.user_env_paths = env_path::list_user_path();
+                        }
+                        self.bin_states = bins::scan(&self.services);
+                        self.bins_cached_at = self.now;
+                        self.svc_bin_for = None;
+                        self.save_settings();
+                        self.services[i]
+                            .log
+                            .push(format!("[{}] info  {}", clock_now(), msg));
+                        self.add_app_log(LogLevel::Info, &msg);
+                        self.toast(&msg);
+                    }
+                    Err(e) => {
+                        self.services[i]
+                            .log
+                            .push(format!("[{}] error {}", clock_now(), e));
+                        self.add_app_log(LogLevel::Error, &e);
+                        self.toast(&e);
+                    }
+                }
             }
             Act::SetEnv(i) => {
                 let Some(svc) = self.services.get(i).cloned() else {
