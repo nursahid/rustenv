@@ -658,7 +658,7 @@ impl App {
         }
 
         if app.shot.is_none() {
-            app.sync_tray_visibility();
+            app.sync_tray_visibility(&cc.egui_ctx);
             let proxy = app.proxy_url();
             app.updater.check_now(proxy, false);
             if !app.flyenv_prompted {
@@ -677,10 +677,10 @@ impl App {
     }
 
     /// Show the Windows System Tray icon ONLY when Auto-start is enabled.
-    pub fn sync_tray_visibility(&mut self) {
+    pub fn sync_tray_visibility(&mut self, ctx: &egui::Context) {
         if self.setup_autostart && self.shot.is_none() {
             if self.tray.is_none() {
-                self.tray = crate::infra::tray::TrayController::new();
+                self.tray = crate::infra::tray::TrayController::new(ctx.clone());
             }
         } else {
             self.tray = None;

@@ -755,7 +755,8 @@ impl App {
                     }
                 });
                 if autostart_changed {
-                    self.sync_tray_visibility();
+                    let ctx = ui.ctx().clone();
+                    self.sync_tray_visibility(&ctx);
                 }
                 setup_card(ui, &pal, if ind { "Bahasa" } else { "Language" }, |ui| {
                     let langs = ["English", "Bahasa Indonesia"];
