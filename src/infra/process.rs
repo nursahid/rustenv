@@ -168,7 +168,11 @@ impl ProcessManager {
                 self.active_toolchains.insert(s.id.clone());
                 return Ok(std::process::id());
             }
-            let check_exe = exe.clone();
+            let check_exe = if s.id == "git" {
+                resolve_valid_git_exe(&exe)?
+            } else {
+                exe.clone()
+            };
             let mut cmd = build_base_command(&check_exe);
             if s.id == "golang" {
                 if let Some(svc_root) = check_exe.parent().and_then(|d| d.parent()) {
@@ -1233,6 +1237,33 @@ fn resolve_valid_flutter_exe(exe: &Path) -> Result<PathBuf, String> {
         }
     }
     Err("Flutter SDK di folder binary/flutter belum lengkap (tidak ada folder .git/packages). Klik Uninstall lalu Install ulang Flutter, atau arahkan Binary path ke SDK Flutter yang lengkap.".to_string())
+}
+
+/// Avoid Git for Windows `BUG (fork bomb)` when `binary/git/bin/git.exe` is the
+/// ~44KB git-wrapper stub without its sibling `mingw64/bin/git.exe`.
+fn resolve_valid_git_exe(exe: &Path) -> Result<PathBuf, String> {
+    let is_wrapper = std::fs::metadata(exe).map(|m| m.len() < 150_000).unwrap_or(false);
+    let has_mingw = exe
+        .parent()
+        .and_then(|d| d.parent())
+        .map(|r| r.join("mingw64").join("bin").join("git.exe").is_file())
+        .unwrap_or(false);
+    if !is_wrapper || has_mingw {
+        return Ok(exe.to_path_buf());
+    }
+    #[cfg(windows)]
+    {
+        for cand in [
+            PathBuf::from(r"C:\Program Files\Git\mingw64\bin\git.exe"),
+            PathBuf::from(r"C:\Program Files\Git\cmd\git.exe"),
+            PathBuf::from(r"C:\Program Files (x86)\Git\cmd\git.exe"),
+        ] {
+            if cand.is_file() {
+                return Ok(cand);
+            }
+        }
+    }
+    Err("Git wrapper di binary/git/bin/git.exe tidak memiliki folder mingw64/. Klik Uninstall lalu Install ulang Git.".to_string())
 }
 
 fn find_llamacpp_gguf() -> Option<PathBuf> {

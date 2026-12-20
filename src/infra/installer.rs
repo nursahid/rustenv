@@ -1057,7 +1057,7 @@ fn install_portable_zip(
          if (-not $found) {{ throw 'Executable {exe} not found inside archive' }}; \
          Copy-Item -Path (Join-Path $found.DirectoryName '*') -Destination '{dst}' -Recurse -Force; \
          if (-not (Test-Path (Join-Path '{dst}' '{exe}')) -and (Test-Path (Join-Path '{dst}' $found.Name))) {{ Copy-Item -Path (Join-Path '{dst}' $found.Name) -Destination (Join-Path '{dst}' '{exe}') -Force }}; \
-         foreach ($sub in @('share','lib','pkg','src','conf','config','jdk','modules','htdocs','icons','error','cgi-bin','misc','releases','etc','plugins','escript','packages','dev','.git')) {{ \
+         foreach ($sub in @('share','lib','pkg','src','conf','config','jdk','modules','htdocs','icons','error','cgi-bin','misc','releases','etc','plugins','escript','packages','dev','.git','mingw64','cmd','usr')) {{ \
              $pSub = Join-Path (Split-Path $found.DirectoryName -Parent) $sub; \
              if (Test-Path $pSub) {{ Copy-Item -Path $pSub -Destination '{root}' -Recurse -Force }}; \
          }}; \

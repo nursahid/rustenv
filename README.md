@@ -15,6 +15,9 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.19
+- **Perbaikan Startup `Git` (`BUG (fork bomb)`)**: Ekstraksi ZIP portabel Git kini ikut menyalin folder `mingw64/`, `cmd/`, dan `usr/` ke `binary/git/`, serta `ProcessManager` otomatis mendeteksi wrapper `git.exe` tanpa `mingw64/` dan menggunakan binary Git lengkap (`C:\Program Files\Git\mingw64\bin\git.exe`) agar tidak memicu *fork bomb*.
+
 ### v0.2.18
 - **Perbaikan Startup Cepat `Flutter` & Status Hijau `Dart`/`Channel`**:
   - Startup layanan **Flutter** kini memverifikasi SDK langsung lewat `bin/cache/dart-sdk/bin/dart.exe --version` + metadata SDK (<300 ms, bebas hang `flutter.bat` & error `WHERE`/`git`) dan membersihkan log error lama secara otomatis.
