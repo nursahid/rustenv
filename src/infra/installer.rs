@@ -89,8 +89,13 @@ pub enum InstallSource {
     },
     /// Install via Windows Package Manager (`winget`), then locate/link into `<bins_dir>/<id>/bin/`.
     Winget { pkg_id: &'static str },
-    /// Install globally via `npm install -g <pkg>`, then link into `<bins_dir>/<id>/bin/`.
+    /// Install globally via `npm install -g <pkg>` (auto-installs portable Node.js if needed).
     NpmGlobal { pkg: &'static str },
+    /// Install a Python package via pip / official Windows PowerShell installer.
+    PipOrScript {
+        pkg: &'static str,
+        ps1_url: &'static str,
+    },
     /// Download official `rustup-init.exe` and run it silently (`-y --no-modify-path`).
     RustupInit,
 }
@@ -112,8 +117,9 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
             repo: "caddyserver/caddy",
             asset_contains: "windows_amd64.zip",
         }),
-        "frankenphp" => Some(InstallSource::PortableZip {
-            url: "https://github.com/dunglas/frankenphp/releases/latest/download/frankenphp-windows-x86_64.zip",
+        "frankenphp" => Some(InstallSource::GitHubZip {
+            repo: "php/frankenphp",
+            asset_contains: "windows-x86_64.zip",
         }),
         "mailpit" => Some(InstallSource::PortableZip {
             url: "https://github.com/axllent/mailpit/releases/latest/download/mailpit-windows-amd64.zip",
@@ -173,8 +179,8 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
         "mongodb" => Some(InstallSource::PortableZip {
             url: "https://fastdl.mongodb.org/windows/mongodb-windows-x86_64-8.0.4.zip",
         }),
-        "clickhouse" => Some(InstallSource::Winget {
-            pkg_id: "ClickHouse.ClickHouse",
+        "clickhouse" => Some(InstallSource::DirectExe {
+            url: "https://builds.clickhouse.com/master/windows/clickhouse.exe",
         }),
         "redis" => Some(InstallSource::GitHubZip {
             repo: "redis-windows/redis-windows",
@@ -221,6 +227,10 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
             pkg: "@openai/codex",
         }),
         "openclaw" => Some(InstallSource::NpmGlobal { pkg: "openclaw" }),
+        "hermes" => Some(InstallSource::PipOrScript {
+            pkg: "hermes-agent",
+            ps1_url: "https://hermes-agent.nousresearch.com/install.ps1",
+        }),
         _ => None,
     }
 }
@@ -284,7 +294,8 @@ pub fn source_label(id: &str) -> &'static str {
         Some(InstallSource::PortableZip { .. }) => "official portable ZIP",
         Some(InstallSource::GitHubZip { .. }) => "official GitHub portable ZIP",
         Some(InstallSource::Winget { .. }) => "winget package",
-        Some(InstallSource::NpmGlobal { .. }) => "npm global package",
+        Some(InstallSource::NpmGlobal { .. }) => "npm package (auto Node.js)",
+        Some(InstallSource::PipOrScript { .. }) => "pip / official installer",
         Some(InstallSource::RustupInit) => "official rustup installer (silent)",
         None => "manual placement",
     }
@@ -683,11 +694,55 @@ fn run_install(
             }
         }
         InstallSource::NpmGlobal { pkg } => {
-            let npm = find_on_path("npm.cmd")
-                .or_else(|| find_on_path("npm"))
-                .ok_or_else(|| "npm was not found on PATH. Install Node.js first.".to_string())?;
-            let mut cmd = Command::new(&npm);
-            cmd.args(["install", "-g", pkg]);
+            // 1. Prefer RustEnv's own portable Node.js, then system PATH; auto-install portable Node.js if missing.
+            let local_node_dir = crate::model::binary_dir().join("node").join("bin");
+            let local_npm = local_node_dir.join("npm.cmd");
+            let npm = if local_npm.is_file() {
+                local_npm
+            } else if let Some(sys_npm) = find_on_path("npm.cmd").or_else(|| find_on_path("npm")) {
+                sys_npm
+            } else {
+                let _ = tx.send(InstallEvent::Progress {
+                    svc_id: svc_id.to_string(),
+                    msg: "Node.js not found — installing portable Node.js first…".to_string(),
+                    pct: Some(0.18),
+                });
+                let _ = std::fs::create_dir_all(&local_node_dir);
+                install_portable_zip(
+                    "node",
+                    "node.exe",
+                    "https://nodejs.org/dist/v22.14.0/node-v22.14.0-win-x64.zip",
+                    &local_node_dir,
+                    proxy,
+                    tx,
+                )?;
+                local_node_dir.join("npm.cmd")
+            };
+
+            let _ = tx.send(InstallEvent::Progress {
+                svc_id: svc_id.to_string(),
+                msg: format!("Installing {} via npm…", pkg),
+                pct: Some(0.52),
+            });
+            let npm_dir = npm.parent().unwrap_or(target_bin_dir);
+            let cur_path = std::env::var("PATH").unwrap_or_default();
+            let merged_path = format!("{};{}", npm_dir.display(), cur_path);
+
+            let mut cmd = if cfg!(windows) {
+                let mut c = Command::new("cmd.exe");
+                c.arg("/C").arg(&npm);
+                c
+            } else {
+                Command::new(&npm)
+            };
+            cmd.args([
+                "install",
+                "-g",
+                "--prefix",
+                &target_bin_dir.display().to_string(),
+                pkg,
+            ])
+            .env("PATH", &merged_path);
             if let Some(p) = proxy {
                 cmd.env("HTTP_PROXY", p).env("HTTPS_PROXY", p);
             }
@@ -705,13 +760,81 @@ fn run_install(
                     err.lines().last().unwrap_or("unknown error")
                 ));
             }
-            if let Some(found) = locate_installed_exe(exe_name) {
+            if dest_exe.is_file() {
+                // Prepend the Node.js bin folder into the generated .cmd shim so it runs even when Node is not on System PATH.
+                if cfg!(windows) && exe_name.ends_with(".cmd") {
+                    if let Ok(orig) = std::fs::read_to_string(&dest_exe) {
+                        let wrapped = format!(
+                            "@SET \"PATH={};%PATH%\"\r\n{}",
+                            npm_dir.display(),
+                            orig
+                        );
+                        let _ = std::fs::write(&dest_exe, wrapped);
+                    }
+                }
+                Ok(dest_exe)
+            } else if let Some(found) = locate_installed_exe(exe_name) {
                 link_into_bin_dir(&found, target_bin_dir, exe_name)?;
                 Ok(dest_exe)
             } else {
                 Err(format!(
-                    "npm installed {} — ensure %APPDATA%\\npm is on PATH",
-                    pkg
+                    "npm installed {} into {} but {} was not created",
+                    pkg,
+                    target_bin_dir.display(),
+                    exe_name
+                ))
+            }
+        }
+        InstallSource::PipOrScript { pkg, ps1_url } => {
+            let _ = tx.send(InstallEvent::Progress {
+                svc_id: svc_id.to_string(),
+                msg: format!("Installing {}…", pkg),
+                pct: Some(0.35),
+            });
+            // Try pip first (Python in PATH or RustEnv binary/python/bin).
+            let local_py = crate::model::binary_dir()
+                .join("python")
+                .join("bin")
+                .join("python.exe");
+            let py_opt = if local_py.is_file() {
+                Some(local_py)
+            } else {
+                find_on_path("python.exe").or_else(|| find_on_path("python"))
+            };
+            let mut installed_ok = false;
+            if let Some(py) = py_opt {
+                let mut cmd = Command::new(&py);
+                cmd.args(["-m", "pip", "install", "--upgrade", pkg]);
+                if let Some(p) = proxy {
+                    cmd.env("HTTP_PROXY", p).env("HTTPS_PROXY", p);
+                }
+                #[cfg(windows)]
+                cmd.creation_flags(CREATE_NO_WINDOW);
+                if cmd.output().map(|o| o.status.success()).unwrap_or(false) {
+                    installed_ok = true;
+                }
+            }
+            if !installed_ok && cfg!(windows) {
+                let _ = tx.send(InstallEvent::Progress {
+                    svc_id: svc_id.to_string(),
+                    msg: format!("Running official {} Windows installer…", svc_id),
+                    pct: Some(0.55),
+                });
+                let ps = format!(
+                    "$ProgressPreference='SilentlyContinue'; iex (irm '{}')",
+                    ps1_url.replace('\'', "''")
+                );
+                let _ = run_ps(&ps);
+            }
+            if let Some(found) = locate_installed_exe(exe_name)
+                .or_else(|| locate_installed_exe("hermes.cmd"))
+            {
+                link_into_bin_dir(&found, target_bin_dir, exe_name)?;
+                Ok(dest_exe)
+            } else {
+                Err(format!(
+                    "Could not install {} automatically. Ensure Python 3.11+ & pip are installed, then run `pip install {}`.",
+                    svc_id, pkg
                 ))
             }
         }
@@ -751,8 +874,10 @@ fn install_portable_zip(
          Unblock-File -Path '{tmp_zip}' -ErrorAction SilentlyContinue; \
          Expand-Archive -Path '{tmp_zip}' -DestinationPath '{tmp_dir}' -Force; \
          $found = Get-ChildItem -Path '{tmp_dir}' -Recurse -Filter '{exe}' -File | Select-Object -First 1; \
+         if (-not $found) {{ $found = Get-ChildItem -Path '{tmp_dir}' -Recurse -Filter '*.exe' -File | Select-Object -First 1 }}; \
          if (-not $found) {{ throw 'Executable {exe} not found inside archive' }}; \
          Copy-Item -Path (Join-Path $found.DirectoryName '*') -Destination '{dst}' -Recurse -Force; \
+         if (-not (Test-Path (Join-Path '{dst}' '{exe}')) -and (Test-Path (Join-Path '{dst}' $found.Name))) {{ Copy-Item -Path (Join-Path '{dst}' $found.Name) -Destination (Join-Path '{dst}' '{exe}') -Force }}; \
          $parentShare = Join-Path (Split-Path $found.DirectoryName -Parent) 'share'; \
          if (Test-Path $parentShare) {{ Copy-Item -Path $parentShare -Destination '{root}' -Recurse -Force }}; \
          $parentLib = Join-Path (Split-Path $found.DirectoryName -Parent) 'lib'; \

@@ -594,6 +594,28 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
         "ollama" | "llamacpp" => {
             let _ = std::fs::create_dir_all(crate::model::models_dir(&s.id));
         }
+        "caddy" => {
+            let caddy_root = crate::model::binary_dir().join("caddy");
+            let vhost_dir = caddy_root.join("vhost");
+            let _ = std::fs::create_dir_all(&vhost_dir);
+            let caddyfile = caddy_root.join("Caddyfile");
+            if !caddyfile.is_file() {
+                let vhost_glob = vhost_dir
+                    .join("*.conf")
+                    .display()
+                    .to_string()
+                    .replace('\\', "/");
+                let body = format!(
+                    "http://127.0.0.1:{port} {{\n\
+                     \x20   respond \"RustEnv Caddy is running on port {port}\" 200\n\
+                     }}\n\n\
+                     import \"{vhost}\"\n",
+                    port = s.port,
+                    vhost = vhost_glob,
+                );
+                let _ = std::fs::write(&caddyfile, body);
+            }
+        }
         "nginx" => {
             let _ = std::fs::create_dir_all(bin_dir.join("logs"));
             let _ = std::fs::create_dir_all(bin_dir.join("temp"));
@@ -673,6 +695,33 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
                 .arg("-c")
                 .arg(conf_path)
                 .args(["-g", "daemon off;"]);
+        }
+        "caddy" => {
+            let caddyfile = crate::model::binary_dir().join("caddy").join("Caddyfile");
+            cmd.args([
+                "run",
+                "--config",
+                &caddyfile.display().to_string(),
+                "--adapter",
+                "caddyfile",
+            ]);
+        }
+        "frankenphp" => {
+            let root = crate::model::app_base_dir().join("www").join("app");
+            let _ = std::fs::create_dir_all(&root);
+            cmd.args([
+                "php-server",
+                "--listen",
+                &format!("127.0.0.1:{}", s.port),
+                "--root",
+                &root.display().to_string(),
+            ]);
+        }
+        "clickhouse" => {
+            cmd.arg("server");
+        }
+        "openclaw" => {
+            cmd.args(["gateway", "--port", &s.port.to_string()]);
         }
         "mysql" | "mariadb" => {
             let data_dir = crate::model::service_data_dir(&s.id);

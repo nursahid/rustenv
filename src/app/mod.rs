@@ -1012,7 +1012,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.10")
+                            RichText::new("RustEnv 0.2.11")
                                 .size(12.6)
                                 .color(pal.muted),
                         );

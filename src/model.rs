@@ -738,7 +738,7 @@ pub fn default_services() -> Vec<Service> {
         }),
         svc(SvcDef {
             id: "openclaw", name: "OpenClaw", group: Group::Ai, glyph: "Cl",
-            accent: (0xcf, 0x6a, 0x4a), port: 18789, win_exe: "openclaw.exe", unix_exe: "openclaw",
+            accent: (0xcf, 0x6a, 0x4a), port: 18789, win_exe: "openclaw.cmd", unix_exe: "openclaw",
             vers: &["2026.1.5", "2026.1.2"], current: 0,
             desc: "Personal AI agent that runs on your own machine and is reached through a local gateway; the panel probes port 18789, the gateway's usual address.",
         }),

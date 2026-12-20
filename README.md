@@ -15,6 +15,14 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.11
+- **Perbaikan Instalasi `n8n` & `OpenClaw` (Auto-Node.js)**: Paket berbasis `npm` kini otomatis mengunduh & menggunakan Node.js portabel RustEnv (`binary/node/bin/`) bila `npm` belum ada di PATH, memasang paket langsung ke `binary/<id>/bin/` dengan shim `.cmd` mandiri, dan memperbaiki nama executable OpenClaw (`openclaw.cmd`).
+- **Perbaikan Instalasi `Hermes`, `ClickHouse`, & `FrankenPHP`**:
+  - **Hermes**: Menambahkan sumber instalasi otomatis (`pip install hermes-agent` + fallback skrip resmi Windows NousResearch).
+  - **ClickHouse**: Dialihkan dari `winget` ke binary Windows resmi `builds.clickhouse.com/master/windows/clickhouse.exe`.
+  - **FrankenPHP**: Dialihkan ke repositori resmi `php/frankenphp` GitHub Releases + fallback rename binary `.exe` di dalam ZIP serta argumen `php-server`.
+- **Perbaikan Startup `Caddy`**: Otomatis membuat `binary/caddy/Caddyfile` + folder `vhost/` dan menjalankan `caddy run --config Caddyfile --adapter caddyfile` agar Caddy tidak lagi berhenti dengan teks *help/usage*.
+
 ### v0.2.10
 - **Perbaikan PostgreSQL di Windows (Admin-Safe `pg_ctl`)**: Inisialisasi (`pg_ctl initdb`), start (`pg_ctl start -w`), dan stop (*graceful* `pg_ctl stop -m fast`) PostgreSQL kini otomatis menurunkan hak Administrator lewat `pg_ctl.exe` bawaan PostgreSQL sehingga error *"Execution of PostgreSQL by a user with administrative permissions is not permitted"* terselesaikan.
 - **Perbaikan Lokasi Model `llama.cpp` & `Ollama` (`models/`)**: Unduhan & pembacaan model `qwen2.5-0.5b-instruct-q4_k_m.gguf` kini seragam di `models/llamacpp/` (dengan migrasi otomatis dari folder lama `binary/llamacpp/models/`), dan `Ollama` memakai `models/ollama/` (`OLLAMA_MODELS`) secara konsisten termasuk migrasi `settings.ini` lama.
