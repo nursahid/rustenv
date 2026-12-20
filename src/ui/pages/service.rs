@@ -587,31 +587,34 @@ impl App {
                 // Move Models Folder card (Browse + Save & Move -> updates .conf & all AI paths).
                 egui::Frame::none()
                     .fill(pal.card)
-                    .rounding(Rounding::same(10.0))
+                    .rounding(Rounding::same(9.0))
                     .stroke(Stroke::new(1.0_f32, pal.border))
-                    .inner_margin(egui::Margin::symmetric(14.0, 12.0))
+                    .inner_margin(egui::Margin::symmetric(12.0, 9.0))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.label(
-                            RichText::new("Pindahkan Folder Model")
-                                .size(14.8)
-                                .strong()
-                                .color(pal.text),
-                        );
-                        ui.label(
-                            RichText::new(
-                                "Pilih lokasi folder tujuan baru lalu klik Simpan & Pindahkan. Semua model yang sudah terunduh akan dipindahkan otomatis dan tertulis di file .conf (tab Config).",
-                            )
-                            .size(12.8)
-                            .color(pal.muted),
-                        );
-                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new("Pindahkan Folder Model")
+                                    .size(13.8)
+                                    .strong()
+                                    .color(pal.text),
+                            );
+                            ui.add_space(6.0);
+                            ui.label(
+                                RichText::new(
+                                    "Model terunduh akan dipindahkan otomatis & ditulis ke .conf (tab Config).",
+                                )
+                                .size(12.2)
+                                .color(pal.muted),
+                            );
+                        });
+                        ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             let input_w = (ui.available_width() - 250.0).max(180.0);
                             ui.add(
                                 egui::TextEdit::singleline(&mut self.model_dir_draft)
                                     .hint_text(&active_dir)
-                                    .margin(egui::Margin::symmetric(10.0, 6.0))
+                                    .margin(egui::Margin::symmetric(10.0, 5.0))
                                     .desired_width(input_w),
                             );
                             if ghost_button(ui, &pal, "Browse").clicked() {
@@ -631,13 +634,13 @@ impl App {
                             }
                         });
                     });
-                ui.add_space(10.0);
+                ui.add_space(8.0);
 
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(
                             RichText::new("Model library")
-                                .size(15.5)
+                                .size(14.5)
                                 .strong()
                                 .color(pal.text),
                         );
@@ -652,7 +655,7 @@ impl App {
                                 active_dir
                             )
                         };
-                        ui.label(RichText::new(sub).size(13.5).color(pal.muted));
+                        ui.label(RichText::new(sub).size(12.4).color(pal.muted));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ghost_button(ui, &pal, "Scan Models").clicked() {
@@ -668,54 +671,73 @@ impl App {
                         );
                     });
                 });
-                ui.add_space(8.0);
-                for (mi, m) in s.models.iter().enumerate() {
-                    egui::Frame::none()
-                        .fill(pal.card)
-                        .rounding(Rounding::same(10.0))
-                        .stroke(Stroke::new(1.0_f32, pal.border))
-                        .inner_margin(egui::Margin::symmetric(14.0, 11.0))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                ui.vertical(|ui| {
+                ui.add_space(6.0);
+
+                let list_h = (ui.available_height() - 4.0).max(180.0);
+                egui::ScrollArea::vertical()
+                    .id_salt(("ai_models_scroll", idx))
+                    .max_height(list_h)
+                    .auto_shrink([false, false])
+                    .scroll_bar_visibility(
+                        egui::scroll_area::ScrollBarVisibility::AlwaysVisible,
+                    )
+                    .show(ui, |ui| {
+                        let card_w = (ui.available_width() - 12.0).max(240.0);
+                        for (mi, m) in s.models.iter().enumerate() {
+                            egui::Frame::none()
+                                .fill(pal.card)
+                                .rounding(Rounding::same(9.0))
+                                .stroke(Stroke::new(1.0_f32, pal.border))
+                                .inner_margin(egui::Margin::symmetric(12.0, 8.0))
+                                .show(ui, |ui| {
+                                    ui.set_width(card_w - 24.0);
                                     ui.horizontal(|ui| {
-                                        ui.label(
-                                            RichText::new(m.name.as_str())
-                                                .size(14.8)
-                                                .strong()
-                                                .color(pal.text),
+                                        ui.vertical(|ui| {
+                                            ui.horizontal(|ui| {
+                                                ui.label(
+                                                    RichText::new(m.name.as_str())
+                                                        .size(13.8)
+                                                        .strong()
+                                                        .color(pal.text),
+                                                );
+                                                ui.add_space(4.0);
+                                                pill(ui, m.quant.as_str(), pal.muted);
+                                                ui.add_space(2.0);
+                                                pill(ui, m.size.as_str(), pal.card2);
+                                            });
+                                            ui.label(
+                                                RichText::new(m.note.as_str())
+                                                    .size(12.2)
+                                                    .color(pal.muted),
+                                            );
+                                        });
+                                        ui.with_layout(
+                                            Layout::right_to_left(Align::Center),
+                                            |ui| {
+                                                if m.pulling {
+                                                    ui.add(
+                                                        egui::ProgressBar::new(m.progress)
+                                                            .desired_width(105.0)
+                                                            .text(format!("{}%", m.pct())),
+                                                    );
+                                                } else if m.installed {
+                                                    if ghost_button(ui, &pal, "Remove").clicked() {
+                                                        acts.push(Act::DelModel(idx, mi));
+                                                    }
+                                                    ui.add_space(2.0);
+                                                    pill(ui, "marked", pal.ok);
+                                                } else if primary_button(ui, &pal, "Mark", 82.0)
+                                                    .clicked()
+                                                {
+                                                    acts.push(Act::PullModel(idx, mi));
+                                                }
+                                            },
                                         );
-                                        ui.add_space(4.0);
-                                        pill(ui, m.quant.as_str(), pal.muted);
-                                        ui.add_space(2.0);
-                                        pill(ui, m.size.as_str(), pal.card2);
                                     });
-                                    ui.label(
-                                        RichText::new(m.note.as_str()).size(13.1).color(pal.muted),
-                                    );
                                 });
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    if m.pulling {
-                                        ui.add(
-                                            egui::ProgressBar::new(m.progress)
-                                                .desired_width(110.0)
-                                                .text(format!("{}%", m.pct())),
-                                        );
-                                    } else if m.installed {
-                                        if ghost_button(ui, &pal, "Remove").clicked() {
-                                            acts.push(Act::DelModel(idx, mi));
-                                        }
-                                        ui.add_space(2.0);
-                                        pill(ui, "marked", pal.ok);
-                                    } else if primary_button(ui, &pal, "Mark", 86.0).clicked() {
-                                        acts.push(Act::PullModel(idx, mi));
-                                    }
-                                });
-                            });
-                        });
-                    ui.add_space(6.0);
-                }
+                            ui.add_space(5.0);
+                        }
+                    });
             }
             _ => {}
         }
