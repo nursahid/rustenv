@@ -48,8 +48,20 @@ impl App {
         }
 
         let info = self.flutter_info.clone();
+        if !self.flutter_env_loaded && info.scanned {
+            let clean = |v: &str| if v == "—" { String::new() } else { v.to_string() };
+            self.flutter_env_draft = [
+                clean(&info.android_home),
+                clean(&info.android_sdk_root),
+                clean(&info.java_home),
+                clean(&info.flutter_root),
+            ];
+            self.flutter_env_loaded = true;
+        }
         let scanning = self.flutter_scan_rx.is_some();
         let mut do_refresh = false;
+        let mut save_env_all = false;
+        let mut browse_env_idx: Option<usize> = None;
         let mut run_cmd: Option<(&str, Vec<&str>)> = None;
 
         // ── Row 1: 5 Status KPI Cards ────────────────────────────────────────
@@ -190,19 +202,93 @@ impl App {
                             });
                             ui.add_space(10.0);
 
-                            // Card 2: Environment
+                            // Card 2: Environment (editable + native Explorer Browse)
                             section_card(ui, &pal, left_w, |ui| {
-                                ui.label(
-                                    RichText::new("Environment")
-                                        .size(13.8)
-                                        .strong()
-                                        .color(pal.text),
-                                );
+                                ui.horizontal(|ui| {
+                                    ui.label(
+                                        RichText::new("Environment")
+                                            .size(13.8)
+                                            .strong()
+                                            .color(pal.text),
+                                    );
+                                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    RichText::new("Save")
+                                                        .size(11.8)
+                                                        .strong()
+                                                        .color(pal.accent),
+                                                )
+                                                .fill(pal.accent.gamma_multiply(0.14))
+                                                .stroke(Stroke::new(
+                                                    1.0_f32,
+                                                    pal.accent.gamma_multiply(0.5),
+                                                ))
+                                                .rounding(Rounding::same(6.0)),
+                                            )
+                                            .on_hover_text(
+                                                "Save all 4 variables to Windows User Environment",
+                                            )
+                                            .clicked()
+                                        {
+                                            save_env_all = true;
+                                        }
+                                    });
+                                });
                                 ui.add_space(8.0);
-                                detail_kv(ui, &pal, "ANDROID_HOME", &info.android_home);
-                                detail_kv(ui, &pal, "ANDROID_SDK_ROOT", &info.android_sdk_root);
-                                detail_kv(ui, &pal, "JAVA_HOME", &info.java_home);
-                                detail_kv(ui, &pal, "FLUTTER_ROOT", &info.flutter_root);
+                                let env_keys = [
+                                    "ANDROID_HOME",
+                                    "ANDROID_SDK_ROOT",
+                                    "JAVA_HOME",
+                                    "FLUTTER_ROOT",
+                                ];
+                                for (ei, key) in env_keys.iter().enumerate() {
+                                    ui.label(
+                                        RichText::new(*key).size(11.0).strong().color(pal.muted),
+                                    );
+                                    ui.add_space(2.0);
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 5.0;
+                                        let in_w = (ui.available_width() - 34.0).max(110.0);
+                                        let resp = ui.add(
+                                            egui::TextEdit::singleline(
+                                                &mut self.flutter_env_draft[ei],
+                                            )
+                                            .hint_text("Not set")
+                                            .margin(egui::Margin::symmetric(7.0, 4.0))
+                                            .desired_width(in_w),
+                                        );
+                                        if resp.lost_focus()
+                                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                        {
+                                            save_env_all = true;
+                                        }
+                                        if ui
+                                            .add(
+                                                egui::Button::new(
+                                                    RichText::new("\u{f07c}")
+                                                        .font(FontId::new(
+                                                            12.0,
+                                                            egui::FontFamily::Name(
+                                                                "fa-solid".into(),
+                                                            ),
+                                                        ))
+                                                        .color(pal.text),
+                                                )
+                                                .fill(pal.card2)
+                                                .stroke(Stroke::new(1.0_f32, pal.border))
+                                                .rounding(Rounding::same(6.0))
+                                                .min_size(Vec2::new(28.0, 26.0)),
+                                            )
+                                            .on_hover_text(format!("Browse folder for {}", key))
+                                            .clicked()
+                                        {
+                                            browse_env_idx = Some(ei);
+                                        }
+                                    });
+                                    ui.add_space(6.0);
+                                }
                             });
                             ui.add_space(10.0);
 
@@ -589,7 +675,34 @@ impl App {
                 });
             });
 
+        if let Some(ei) = browse_env_idx {
+            let init = self.flutter_env_draft[ei].trim().to_string();
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.flutter_env_browse_rx = Some(rx);
+            std::thread::spawn(move || {
+                let picked = crate::infra::os_open::browse_folder_native(&init);
+                let _ = tx.send((ei, picked));
+            });
+        }
+        if save_env_all {
+            let env_keys = ["ANDROID_HOME", "ANDROID_SDK_ROOT", "JAVA_HOME", "FLUTTER_ROOT"];
+            let mut errs = Vec::new();
+            for (ei, key) in env_keys.iter().enumerate() {
+                if let Err(e) =
+                    crate::infra::env_path::set_user_env_var(key, &self.flutter_env_draft[ei])
+                {
+                    errs.push(e);
+                }
+            }
+            if errs.is_empty() {
+                self.toast("Flutter Environment variables saved to User Environment");
+                self.trigger_flutter_scan(s);
+            } else {
+                self.toast(&errs[0]);
+            }
+        }
         if do_refresh {
+            self.flutter_env_loaded = false;
             self.trigger_flutter_scan(s);
         }
         if let Some((prog, args)) = run_cmd {

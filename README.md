@@ -15,6 +15,11 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.12
+- **Perbaikan Instalasi & Startup `Apache`**: Dialihkan dari `winget` (`ApacheHaus.ApacheHTTPServer`) ke arsip ZIP portabel resmi **Apache Lounge 2.4.66 Win64 VS17** lengkap dengan ekstraksi `modules/`, `conf/`, `htdocs/` dan auto-konfigurasi `SRVROOT` + `Listen 8081`.
+- **Perbaikan Startup `Go` (`GOROOT`)**: Ekstraksi arsip ZIP kini ikut menyalin `pkg/`, `src/`, `VERSION`, dan `go.env`, serta `ProcessManager` otomatis menyetel `GOROOT` saat menjalankan `go.exe` sehingga error *`cannot find GOROOT directory`* terselesaikan.
+- **Edit & Browse `Environment` di Tab `General` Flutter**: Variabel `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `JAVA_HOME`, dan `FLUTTER_ROOT` pada kartu **Environment** Flutter kini dapat diedit langsung maupun dipilih lewat **Windows Explorer folder picker** (ikon folder) dan disimpan ke User Environment Windows (`HKCU\Environment`) + langsung me-refresh status SDK.
+
 ### v0.2.11
 - **Perbaikan Instalasi `n8n` & `OpenClaw` (Auto-Node.js)**: Paket berbasis `npm` kini otomatis mengunduh & menggunakan Node.js portabel RustEnv (`binary/node/bin/`) bila `npm` belum ada di PATH, memasang paket langsung ke `binary/<id>/bin/` dengan shim `.cmd` mandiri, dan memperbaiki nama executable OpenClaw (`openclaw.cmd`).
 - **Perbaikan Instalasi `Hermes`, `ClickHouse`, & `FrankenPHP`**:

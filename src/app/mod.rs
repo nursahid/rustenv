@@ -366,6 +366,9 @@ pub struct App {
     pub flutter_cmd_busy: bool,
     pub flutter_cmd_rx: Option<Receiver<String>>,
     pub flutter_console: String,
+    pub flutter_env_draft: [String; 4],
+    pub flutter_env_loaded: bool,
+    pub flutter_env_browse_rx: Option<Receiver<(usize, Option<String>)>>,
 
     pub cron: Vec<CronJob>,
     pub cron_modal: bool,
@@ -549,6 +552,9 @@ impl App {
             flutter_cmd_busy: false,
             flutter_cmd_rx: None,
             flutter_console: String::new(),
+            flutter_env_draft: [String::new(), String::new(), String::new(), String::new()],
+            flutter_env_loaded: false,
+            flutter_env_browse_rx: None,
             cron: Vec::new(),
             cron_modal: false,
             cron_draft: CronDraft {
@@ -1012,7 +1018,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.11")
+                            RichText::new("RustEnv 0.2.12")
                                 .size(12.6)
                                 .color(pal.muted),
                         );
@@ -1064,6 +1070,7 @@ impl eframe::App for App {
             || self.auto_cfg_rx.is_some()
             || self.flutter_scan_rx.is_some()
             || self.flutter_cmd_rx.is_some()
+            || self.flutter_env_browse_rx.is_some()
             || self.port_scan_rx.is_some()
             || !self.toasts.is_empty()
             || self.toast.is_some()

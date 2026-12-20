@@ -109,6 +109,11 @@ impl ProcessManager {
         if is_cli_toolchain(s) {
             let ver_arg = if s.id == "golang" { "version" } else { "--version" };
             let mut cmd = build_base_command(&exe);
+            if s.id == "golang" {
+                if let Some(svc_root) = exe.parent().and_then(|d| d.parent()) {
+                    cmd.env("GOROOT", svc_root);
+                }
+            }
             cmd.arg(ver_arg).stdin(Stdio::null());
             #[cfg(windows)]
             cmd.creation_flags(CREATE_NO_WINDOW);
@@ -616,6 +621,23 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
                 let _ = std::fs::write(&caddyfile, body);
             }
         }
+        "apache" => {
+            let apache_root = crate::model::binary_dir().join("apache");
+            let _ = std::fs::create_dir_all(apache_root.join("vhost"));
+            let _ = std::fs::create_dir_all(apache_root.join("logs"));
+            let orig_conf = apache_root.join("conf").join("httpd.conf");
+            if orig_conf.is_file() {
+                if let Ok(text) = std::fs::read_to_string(&orig_conf) {
+                    let root_fwd = apache_root.display().to_string().replace('\\', "/");
+                    let patched = text
+                        .replace("Define SRVROOT \"c:/Apache24\"", &format!("Define SRVROOT \"{}\"", root_fwd))
+                        .replace("Define SRVROOT \"C:/Apache24\"", &format!("Define SRVROOT \"{}\"", root_fwd))
+                        .replace("\nListen 80\n", &format!("\nListen {}\n", s.port))
+                        .replace("\r\nListen 80\r\n", &format!("\r\nListen {}\r\n", s.port));
+                    let _ = std::fs::write(apache_root.join("conf").join("httpd-runtime.conf"), patched);
+                }
+            }
+        }
         "nginx" => {
             let _ = std::fs::create_dir_all(bin_dir.join("logs"));
             let _ = std::fs::create_dir_all(bin_dir.join("temp"));
@@ -705,6 +727,15 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
                 "--adapter",
                 "caddyfile",
             ]);
+        }
+        "apache" => {
+            let rt_conf = crate::model::binary_dir()
+                .join("apache")
+                .join("conf")
+                .join("httpd-runtime.conf");
+            if rt_conf.is_file() {
+                cmd.args(["-f", &rt_conf.display().to_string()]);
+            }
         }
         "frankenphp" => {
             let root = crate::model::app_base_dir().join("www").join("app");

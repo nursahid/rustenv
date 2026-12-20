@@ -522,5 +522,31 @@ impl App {
                 }
             }
         }
+
+        // 15. Poll native Explorer folder picker for Flutter Environment variables.
+        if let Some(rx) = self.flutter_env_browse_rx.take() {
+            match rx.try_recv() {
+                Ok((env_idx, Some(folder))) if env_idx < 4 => {
+                    let keys = ["ANDROID_HOME", "ANDROID_SDK_ROOT", "JAVA_HOME", "FLUTTER_ROOT"];
+                    let key = keys[env_idx];
+                    self.flutter_env_draft[env_idx] = folder.clone();
+                    match crate::infra::env_path::set_user_env_var(key, &folder) {
+                        Ok(()) => {
+                            self.toast(&format!("Saved {} = {}", key, folder));
+                            if let Some(fl) =
+                                self.services.iter().find(|s| s.id == "flutter").cloned()
+                            {
+                                self.trigger_flutter_scan(&fl);
+                            }
+                        }
+                        Err(e) => self.toast(&e),
+                    }
+                }
+                Ok(_) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.flutter_env_browse_rx = Some(rx);
+                }
+            }
+        }
     }
 }

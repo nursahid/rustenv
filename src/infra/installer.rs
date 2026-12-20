@@ -130,8 +130,8 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
         "nginx" => Some(InstallSource::PortableZip {
             url: "https://nginx.org/download/nginx-1.27.3.zip",
         }),
-        "apache" => Some(InstallSource::Winget {
-            pkg_id: "ApacheHaus.ApacheHTTPServer",
+        "apache" => Some(InstallSource::PortableZip {
+            url: "https://www.apachelounge.com/download/VS17/binaries/httpd-2.4.66-251206-win64-VS17.zip",
         }),
         "php" => Some(InstallSource::PortableZip {
             url: "https://windows.php.net/downloads/releases/archives/php-8.4.4-nts-Win32-vs17-x64.zip",
@@ -878,10 +878,14 @@ fn install_portable_zip(
          if (-not $found) {{ throw 'Executable {exe} not found inside archive' }}; \
          Copy-Item -Path (Join-Path $found.DirectoryName '*') -Destination '{dst}' -Recurse -Force; \
          if (-not (Test-Path (Join-Path '{dst}' '{exe}')) -and (Test-Path (Join-Path '{dst}' $found.Name))) {{ Copy-Item -Path (Join-Path '{dst}' $found.Name) -Destination (Join-Path '{dst}' '{exe}') -Force }}; \
-         $parentShare = Join-Path (Split-Path $found.DirectoryName -Parent) 'share'; \
-         if (Test-Path $parentShare) {{ Copy-Item -Path $parentShare -Destination '{root}' -Recurse -Force }}; \
-         $parentLib = Join-Path (Split-Path $found.DirectoryName -Parent) 'lib'; \
-         if (Test-Path $parentLib) {{ Copy-Item -Path $parentLib -Destination '{root}' -Recurse -Force }}; \
+         foreach ($sub in @('share','lib','pkg','src','conf','modules','htdocs','icons','error','cgi-bin','misc')) {{ \
+             $pSub = Join-Path (Split-Path $found.DirectoryName -Parent) $sub; \
+             if (Test-Path $pSub) {{ Copy-Item -Path $pSub -Destination '{root}' -Recurse -Force }}; \
+         }}; \
+         foreach ($rf in @('VERSION','go.env')) {{ \
+             $pFile = Join-Path (Split-Path $found.DirectoryName -Parent) $rf; \
+             if (Test-Path $pFile) {{ Copy-Item -Path $pFile -Destination '{root}' -Force }}; \
+         }}; \
          Get-ChildItem -Path '{dst}' -Recurse -File -ErrorAction SilentlyContinue | Unblock-File -ErrorAction SilentlyContinue; \
          Remove-Item -Force '{tmp_zip}' -ErrorAction SilentlyContinue; \
          Remove-Item -Recurse -Force '{tmp_dir}' -ErrorAction SilentlyContinue",
@@ -973,6 +977,8 @@ fn download_file_curl(url: &str, dest: &Path, proxy: Option<&str>) -> Result<(),
         "--fail",
         "--silent",
         "--show-error",
+        "-A",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
         "--connect-timeout",
         "20",
         "-o",

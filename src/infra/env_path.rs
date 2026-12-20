@@ -48,6 +48,48 @@ pub fn contains_dir(entries: &[String], dir: &Path) -> bool {
     entries.iter().any(|e| normalize_entry(e) == target)
 }
 
+/// Set or clear a persistent User-level environment variable (`HKCU\Environment`
+/// on Windows) and mirror it into the current process immediately.
+pub fn set_user_env_var(key: &str, value: &str) -> Result<(), String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        std::env::remove_var(key);
+    } else {
+        std::env::set_var(key, trimmed);
+    }
+    #[cfg(windows)]
+    {
+        let k = key.replace('\'', "''");
+        let v = trimmed.replace('\'', "''");
+        let script = if trimmed.is_empty() {
+            format!(
+                "[Environment]::SetEnvironmentVariable('{}', $null, 'User')",
+                k
+            )
+        } else {
+            format!(
+                "[Environment]::SetEnvironmentVariable('{}', '{}', 'User')",
+                k, v
+            )
+        };
+        let mut cmd = Command::new(powershell_exe());
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .creation_flags(CREATE_NO_WINDOW);
+        let out = cmd
+            .output()
+            .map_err(|e| format!("failed to update {}: {}", key, e))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(if err.is_empty() {
+                format!("failed to save {} to User environment", key)
+            } else {
+                err
+            });
+        }
+    }
+    Ok(())
+}
+
 pub fn add_entry(entries: &[String], dir: &Path) -> Vec<String> {
     let mut out = entries.to_vec();
     if !contains_dir(&out, dir) {
