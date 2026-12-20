@@ -15,6 +15,10 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.21
+- **Bundel Aplikasi `Rust Automator` (`apps/rust-automator/`)**: Menambahkan mesin otomasi AI lokal **Rust Automator** (`rust-automator.exe` + `config/agents.toml` & `config/workflows.toml`) ke dalam paket instalasi RustEnv (keduanya: Slim & WebStack).
+- **Kartu `Rust Automator` di Beranda (Home)**: Otomatis aktif dan siap dijalankan pada `http://127.0.0.1:8088` ketika layanan **Ollama** (`:11434`) atau **llama.cpp** (`:8080`) berjalan, lengkap dengan tombol **Start / Stop**, **Open `:8088/health`**, **Config**, dan **Log**.
+
 ### v0.2.20
 - **Bundel 20 Template Workflow n8n Siap Import (`n8n-templates/`)**: Kedua versi installer (**Slim** & **WebStack Nginx+PHP+MySQL**) kini langsung menyertakan **20 template workflow n8n** (`.json` + `INDEX.md`) untuk Blog SEO/RSS, Cross-Post FB/X/Threads + Gambar, Upload Video Reels/Shorts/TikTok, Facebook Ads + ROAS Guard, Analisa Pasar & Flyer (`diksa.id`, `nursahid.com`, `bimantaracourse.web.id`), Cerita Pendek + Video, Cerita Berseri, Scanner Trend Trading, Auto Buy/Sell Trading dengan Risk Guard, serta Bot AI WhatsApp Group & Telegram Group.
 

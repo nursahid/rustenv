@@ -11,8 +11,8 @@ Semua file `.json` di folder ini kompatibel langsung dengan **n8n Web GUI** (`ht
 
 | # | Kategori | File Template |
 |---|---|---|
-| 1a | Posting Blog | `01a-blog-auto-article-wordpress-seo.json` |
-| 1b | Posting Blog | `01b-blog-rss-news-curator-laravel-rest.json` |
+| 1a | Posting Blog (`nursahid.com` Rust) | `01a-blog-auto-article-nursahid-rust.json` |
+| 1b | Posting Blog (`nursahid.com` Rust) | `01b-blog-rss-news-curator-nursahid-rust.json` |
 | 2a | FB, X & Threads + Gambar | `02a-social-crosspost-fb-x-threads-with-image.json` |
 | 2b | FB, X & Threads + Gambar | `02b-social-content-calendar-sheets-to-fb-x-threads.json` |
 | 3a | Reels, Shorts & TikTok | `03a-short-video-crosspost-reels-shorts-tiktok.json` |

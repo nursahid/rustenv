@@ -328,6 +328,7 @@ pub struct App {
     pub cron_runner: CronRunner,
     pub installer: InstallManager,
     pub rustminer: crate::infra::rustminer::RustminerManager,
+    pub rust_automator: crate::infra::rust_automator::RustAutomatorManager,
     pub updater: crate::infra::updater::UpdateManager,
     pub tray: Option<crate::infra::tray::TrayController>,
     pub tray_exit_requested: bool,
@@ -512,6 +513,7 @@ impl App {
             cron_runner: CronRunner::new(),
             installer: InstallManager::new(),
             rustminer: crate::infra::rustminer::RustminerManager::new(),
+            rust_automator: crate::infra::rust_automator::RustAutomatorManager::new(),
             updater: crate::infra::updater::UpdateManager::new(),
             tray: None,
             tray_exit_requested: false,
@@ -969,6 +971,7 @@ impl eframe::App for App {
                     self.tray = None;
                     self.procs.stop_all();
                     self.rustminer.stop();
+                    self.rust_automator.stop();
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                 }
             }
@@ -1026,7 +1029,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.20")
+                            RichText::new("RustEnv 0.2.21")
                                 .size(12.6)
                                 .color(pal.muted),
                         );

@@ -1,20 +1,20 @@
 {
-  "name": "01b. RSS News Curator → Rewrite AI → Post ke Blog REST API (Laravel/Custom)",
+  "name": "01b. RSS News Curator → Rewrite AI → nursahid.com (Custom Rust Blog API)",
   "nodes": [
     {
       "parameters": {
-        "content": "## 01b. RSS News Curator → Custom Blog API\nCocok untuk website Laravel / CodeIgniter / CMS custom seperti `nursahid.com`.\n1. Ganti `rss_url` dan `blog_api_url` di node **Config**.\n2. Workflow mengambil berita terbaru, menulis ulang agar unik + SEO friendly, lalu POST ke endpoint artikel Anda.",
-        "width": 420,
-        "height": 220,
+        "content": "## 01b. RSS News Curator → nursahid.com (Rust Blog API)\nMengambil berita terbaru dari RSS, menulis ulang ke bahasa Indonesia via AI lokal RustEnv, login otomatis ke `POST https://nursahid.com/api/auth/login`, lalu menerbitkan artikel ke `POST https://nursahid.com/api/v1/posts`.",
+        "width": 460,
+        "height": 240,
         "color": 4
       },
-      "id": "6f76ef02-264a-4fdd-9afe-300dab6c76e1",
+      "id": "0672383a-59a7-420c-ad7d-f8f0b889948c",
       "name": "Panduan Setup",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
         0,
-        -240
+        -260
       ]
     },
     {
@@ -28,7 +28,7 @@
           ]
         }
       },
-      "id": "d4b29c7c-d1eb-42f1-9ba5-ea174e7b2a76",
+      "id": "00512b20-c5cf-4587-8e29-c27e6a275d60",
       "name": "Cek RSS Tiap 6 Jam",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -42,40 +42,58 @@
         "assignments": {
           "assignments": [
             {
-              "id": "ebf329af-06ba-460b-a70d-8995e70cf295",
+              "id": "2b18da3c-a51b-4e8f-a677-4ead27af74a0",
               "name": "ai_endpoint",
               "value": "http://127.0.0.1:8080/v1/chat/completions",
               "type": "string"
             },
             {
-              "id": "44af21bd-91c8-4578-9a6c-c9adf0b0bb5e",
+              "id": "f63387b5-209a-45f7-b874-d82048c40f1b",
               "name": "ai_api_key",
               "value": "local",
               "type": "string"
             },
             {
-              "id": "c4b0fbea-d2e1-43b6-a7cc-51f821f42441",
+              "id": "cebeba85-e25e-429d-9a07-12cfb071dd44",
               "name": "ai_model",
               "value": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
               "type": "string"
             },
             {
-              "id": "a73cd9b4-bc49-47b1-8a77-b90b83f6934c",
-              "name": "blog_api_url",
-              "value": "https://nursahid.com/api/v1/posts",
+              "id": "3c5145c0-4bde-4bf2-bd4e-0112baec6d25",
+              "name": "blog_base_url",
+              "value": "https://nursahid.com",
               "type": "string"
             },
             {
-              "id": "80d1b431-082c-448a-8ccc-d94197338612",
-              "name": "blog_api_token",
-              "value": "YOUR_BEARER_TOKEN",
+              "id": "8d5b1af7-ebbd-4843-8494-bd950ccf942e",
+              "name": "blog_username",
+              "value": "YOUR_ADMIN_EMAIL_OR_USERNAME",
+              "type": "string"
+            },
+            {
+              "id": "444b3aa7-b7da-4162-979a-0674dce7ded2",
+              "name": "blog_password",
+              "value": "YOUR_ADMIN_PASSWORD",
+              "type": "string"
+            },
+            {
+              "id": "65553087-4e57-403a-9a51-7ac11f3de0ba",
+              "name": "category",
+              "value": "Berita Teknologi",
+              "type": "string"
+            },
+            {
+              "id": "141456da-272b-4b9e-818e-6b519abfd285",
+              "name": "post_status",
+              "value": "publish",
               "type": "string"
             }
           ]
         },
         "options": {}
       },
-      "id": "c9842418-8bda-47db-a6d8-4820c9a20685",
+      "id": "b8c5bfd0-63b6-4027-baf3-f79eb636310c",
       "name": "Config",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -88,7 +106,7 @@
       "parameters": {
         "url": "https://techcrunch.com/feed/"
       },
-      "id": "899edf1f-e066-40b6-a55b-6183b50e80e1",
+      "id": "f866ade2-b5e3-4c9f-9016-207252bfb515",
       "name": "Ambil Feed RSS",
       "type": "n8n-nodes-base.rssFeedRead",
       "typeVersion": 1.1,
@@ -101,7 +119,7 @@
       "parameters": {
         "jsCode": "return items.slice(0, 1);"
       },
-      "id": "653e6743-f682-4750-9d52-97b049734407",
+      "id": "57b9886f-21bf-4da4-9c0f-c54fd3d5078a",
       "name": "Ambil 1 Berita Terbaru",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -132,7 +150,7 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Tulis ulang berita teknologi berikut ke bahasa Indonesia yang natural, informatif, bebas plagiarisme, dan format HTML rapi. Sertakan sumber asli di akhir.\" }, { role: 'user', content: 'Judul: ' + $json.title + '\\nRingkasan: ' + ($json.contentSnippet || $json.content || '') + '\\nLink: ' + $json.link }] }) }}"
       },
-      "id": "7cd443ca-e1a1-406c-95c2-b3763286392f",
+      "id": "fd859118-14b9-4634-9a79-60bd0b2e41d0",
       "name": "Rewrite Artikel Indonesia",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -144,14 +162,41 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $node['Config'].json.blog_api_url }}",
+        "url": "={{ $node['Config'].json.blog_base_url + '/api/auth/login' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ username_or_email: $node['Config'].json.blog_username, password: $node['Config'].json.blog_password }) }}"
+      },
+      "id": "35811ded-6a71-44f2-ac18-e2955421d0ed",
+      "name": "Login Admin nursahid.com",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1180,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.blog_base_url + '/api/v1/posts' }}",
         "options": {},
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
             {
               "name": "Authorization",
-              "value": "={{ 'Bearer ' + $node['Config'].json.blog_api_token }}"
+              "value": "={{ 'Bearer ' + $json.token }}"
             },
             {
               "name": "Content-Type",
@@ -161,14 +206,14 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ title: $node['Ambil 1 Berita Terbaru'].json.title, body: $json.choices[0].message.content, source_url: $node['Ambil 1 Berita Terbaru'].json.link, status: 'published' }) }}"
+        "jsonBody": "={{ JSON.stringify({ title: $node['Ambil 1 Berita Terbaru'].json.title, content_html: $node['Rewrite Artikel Indonesia'].json.choices[0].message.content, excerpt: ($node['Ambil 1 Berita Terbaru'].json.contentSnippet || '').slice(0, 200), category: $node['Config'].json.category, tags: ['berita','teknologi'], status: $node['Config'].json.post_status }) }}"
       },
-      "id": "0fef5b2f-eebe-40d1-9e28-a857f29d4dc1",
-      "name": "POST ke Blog API",
+      "id": "4c49ba2a-63ee-4a48-bc20-a01b4211909f",
+      "name": "POST ke Blog Rust nursahid.com",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1180,
+        1440,
         0
       ]
     }
@@ -222,7 +267,18 @@
       "main": [
         [
           {
-            "node": "POST ke Blog API",
+            "node": "Login Admin nursahid.com",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Login Admin nursahid.com": {
+      "main": [
+        [
+          {
+            "node": "POST ke Blog Rust nursahid.com",
             "type": "main",
             "index": 0
           }
@@ -234,7 +290,7 @@
   "settings": {
     "executionOrder": "v1"
   },
-  "versionId": "7e47b645-e833-4c89-8ca0-40f821a9449c",
+  "versionId": "493d8cc3-7e1e-45b0-b74a-ccde85843f53",
   "meta": {
     "templateCredsSetupCompleted": false,
     "instanceId": "rustenv-n8n"
@@ -247,10 +303,10 @@
       "name": "rss"
     },
     {
-      "name": "laravel"
+      "name": "nursahid.com"
     },
     {
-      "name": "rest-api"
+      "name": "rust"
     }
   ]
 }

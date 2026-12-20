@@ -4,7 +4,7 @@ use crate::app::{gb, uptime_text, Act, App, LogLevel, Page};
 use crate::model::SvcState;
 use crate::theme;
 use crate::ui::widgets::{
-    empty_state, ghost_button, primary_button, setup_card, startup_group_card, stat_card_w,
+    empty_state, ghost_button, pill, primary_button, setup_card, startup_group_card, stat_card_w,
     GroupCardAction, StartupGroupCardArgs,
 };
 use eframe::egui::{self, Align, Layout, RichText};
@@ -222,6 +222,152 @@ impl App {
                             .size(12.2)
                             .color(pal.muted),
                         );
+                    },
+                );
+                ui.add_space(14.0);
+
+                // Bundled App: Rust Automator (enabled when Ollama or llama.cpp is active)
+                let ollama_live = self
+                    .services
+                    .iter()
+                    .find(|s| s.id == "ollama" && s.state == SvcState::Running)
+                    .map(|s| s.port);
+                let llama_live = self
+                    .services
+                    .iter()
+                    .find(|s| s.id == "llamacpp" && s.state == SvcState::Running)
+                    .map(|s| s.port);
+                let ai_ready = ollama_live.is_some() || llama_live.is_some();
+                let ra_running = self.rust_automator.is_running();
+                let ra_installed = crate::infra::rust_automator::RustAutomatorManager::find_exe().is_some();
+
+                setup_card(
+                    ui,
+                    &pal,
+                    "Rust Automator — Local AI Automation Engine",
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            if ra_running {
+                                pill(ui, "Running :8088", pal.ok);
+                                if !self.rust_automator.active_backend.is_empty() {
+                                    pill(ui, &self.rust_automator.active_backend, pal.accent);
+                                }
+                            } else if ai_ready {
+                                let label = if let Some(p) = ollama_live {
+                                    format!("Ollama :{} ready", p)
+                                } else {
+                                    format!("llama.cpp :{} ready", llama_live.unwrap_or(8080))
+                                };
+                                pill(ui, &label, pal.accent);
+                            } else {
+                                pill(
+                                    ui,
+                                    if ind {
+                                        "Aktifkan Ollama / llama.cpp dulu"
+                                    } else {
+                                        "Start Ollama or llama.cpp first"
+                                    },
+                                    pal.muted,
+                                );
+                            }
+                            if !ra_installed {
+                                pill(ui, "Binary missing", pal.warn);
+                            }
+                        });
+                        ui.add_space(6.0);
+                        ui.label(
+                            RichText::new(if ind {
+                                "Mesin otomasi AI lokal berbasis Rust (Webhook, Cron, File Watcher & MCP) pada http://127.0.0.1:8088. Aktif otomatis saat Ollama atau llama.cpp berjalan."
+                            } else {
+                                "Local Rust AI automation engine (Webhook, Cron, File Watcher & MCP) on http://127.0.0.1:8088. Enabled when Ollama or llama.cpp is running."
+                            })
+                            .size(12.6)
+                            .color(pal.muted),
+                        );
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ra_running {
+                                if ghost_button(ui, &pal, if ind { "Hentikan" } else { "Stop" })
+                                    .clicked()
+                                {
+                                    self.rust_automator.stop();
+                                    self.add_app_log(LogLevel::Info, "Stopped Rust Automator");
+                                    self.toast("Rust Automator stopped");
+                                }
+                                if primary_button(
+                                    ui,
+                                    &pal,
+                                    if ind { "Buka Status :8088" } else { "Open :8088/health" },
+                                    140.0,
+                                )
+                                .clicked()
+                                {
+                                    let _ = crate::infra::os_open::open_in_browser(
+                                        "http://127.0.0.1:8088/health",
+                                    );
+                                }
+                            } else {
+                                ui.add_enabled_ui(ai_ready && ra_installed, |ui| {
+                                    if primary_button(
+                                        ui,
+                                        &pal,
+                                        if ind {
+                                            "Jalankan Rust Automator"
+                                        } else {
+                                            "Start Rust Automator"
+                                        },
+                                        170.0,
+                                    )
+                                    .on_disabled_hover_text(if ind {
+                                        "Nyalakan layanan Ollama atau llama.cpp terlebih dahulu untuk mengaktifkan Rust Automator"
+                                    } else {
+                                        "Start Ollama or llama.cpp service first to enable Rust Automator"
+                                    })
+                                    .clicked()
+                                    {
+                                        let (url, lbl) = if let Some(p) = ollama_live {
+                                            (format!("http://127.0.0.1:{}", p), format!("Ollama :{}", p))
+                                        } else {
+                                            let p = llama_live.unwrap_or(8080);
+                                            (format!("http://127.0.0.1:{}", p), format!("llama.cpp :{}", p))
+                                        };
+                                        match self.rust_automator.start(&url, &lbl) {
+                                            Ok(pid) => {
+                                                let msg = format!(
+                                                    "Rust Automator running on :8088 ({}, pid {})",
+                                                    lbl, pid
+                                                );
+                                                self.add_app_log(LogLevel::Info, &msg);
+                                                self.toast_with(
+                                                    crate::app::ToastKind::Success,
+                                                    &msg,
+                                                );
+                                            }
+                                            Err(e) => {
+                                                self.add_app_log(LogLevel::Error, &e);
+                                                self.toast_with(crate::app::ToastKind::Error, &e);
+                                            }
+                                        }
+                                    }
+                                });
+                            }
+                            if ghost_button(ui, &pal, "Config").clicked() {
+                                let cfg_dir =
+                                    crate::infra::rust_automator::RustAutomatorManager::config_dir();
+                                let _ = std::fs::create_dir_all(&cfg_dir);
+                                let _ = crate::infra::os_open::open_folder(&cfg_dir);
+                            }
+                            if ghost_button(ui, &pal, "Log").clicked() {
+                                let lp =
+                                    crate::infra::rust_automator::RustAutomatorManager::log_path();
+                                if lp.is_file() {
+                                    let _ = crate::infra::os_open::open_file(&lp);
+                                } else if let Some(parent) = lp.parent() {
+                                    let _ = std::fs::create_dir_all(parent);
+                                    let _ = crate::infra::os_open::open_folder(parent);
+                                }
+                            }
+                        });
                     },
                 );
                 ui.add_space(14.0);

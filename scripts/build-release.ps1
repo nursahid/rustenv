@@ -52,6 +52,6 @@ if ($signToolCmd) {
 }
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$out = Get-Item (Join-Path $root "distribution\RustEnv-Setup-0.2.20.exe")
+$out = Get-Item (Join-Path $root "distribution\RustEnv-Setup-0.2.21.exe")
 $mb = [math]::Round($out.Length / 1MB, 2)
 Write-Host "==> Done: $($out.FullName) ($mb MB)"

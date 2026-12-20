@@ -14,7 +14,7 @@
 ; file, named RustEnv-Setup-<version>.exe.
 
 #define MyAppName "RustEnv"
-#define MyAppVersion "0.2.20"
+#define MyAppVersion "0.2.21"
 #define MyAppPublisher "Nur Sahid, S.P, M.Kom."
 #define MyAppExeName "rustenv.exe"
 #ifdef BundleAll
@@ -79,6 +79,8 @@ Name: "{app}\binary\mysql\bin"
 Name: "{app}\binary\rust\bin"
 Name: "{app}\database"
 Name: "{app}\apps\rustminer\bin"
+Name: "{app}\apps\rust-automator\bin"
+Name: "{app}\apps\rust-automator\config"
 Name: "{app}\models\ollama"
 Name: "{app}\models\llamacpp"
 Name: "{app}\n8n-templates"
@@ -106,6 +108,8 @@ Source: "binary\nginx\common\*"; DestDir: "{app}\binary\nginx\common"; Flags: ig
 Source: "apps\rustminer\bin\*"; DestDir: "{app}\apps\rustminer\bin"; Flags: ignoreversion skipifsourcedoesntexist
 #endif
 Source: "www\*"; DestDir: "{app}\www"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "apps\rust-automator\bin\*"; DestDir: "{app}\apps\rust-automator\bin"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "apps\rust-automator\config\*"; DestDir: "{app}\apps\rust-automator\config"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "templates\n8n\*"; DestDir: "{app}\n8n-templates"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; The plain-text note that sits beside the installer, kept with the installed
