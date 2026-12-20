@@ -62,7 +62,7 @@ impl App {
             ),
             (
                 "Certificates folder",
-                "Open data/certs where you can store local TLS certificates for HTTPS sites.",
+                "Open binary/certs where you can store local TLS certificates for HTTPS sites.",
                 "Reveal",
                 icons::Kind::Grid,
                 "CERTS",

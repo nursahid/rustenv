@@ -1363,7 +1363,7 @@ impl App {
         if do_import {
             let mut imported_sites = 0usize;
             if self.flyenv_imp_sites {
-                let certs_dir = crate::model::app_base_dir().join("data").join("certs");
+                let certs_dir = crate::model::binary_dir().join("certs");
                 let _ = std::fs::create_dir_all(&certs_dir);
                 for s in &scan.sites {
                     if !self

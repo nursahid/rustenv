@@ -262,10 +262,8 @@ fn is_port_in_use(port: u16) -> bool {
 }
 
 #[cfg(windows)]
-fn is_mariadb_ibdata_locked(exe: &Path) -> bool {
-    let Some(bin_dir) = exe.parent() else { return false };
-    let Some(svc_root) = bin_dir.parent() else { return false };
-    let ibdata = svc_root.join("data").join("ibdata1");
+fn is_mariadb_ibdata_locked(svc_id: &str) -> bool {
+    let ibdata = crate::model::service_data_dir(svc_id).join("ibdata1");
     if !ibdata.is_file() {
         return false;
     }
@@ -278,7 +276,7 @@ fn is_mariadb_ibdata_locked(exe: &Path) -> bool {
 }
 
 #[cfg(not(windows))]
-fn is_mariadb_ibdata_locked(_exe: &Path) -> bool {
+fn is_mariadb_ibdata_locked(_svc_id: &str) -> bool {
     false
 }
 
@@ -311,14 +309,14 @@ fn terminate_stale_owned_process(_exe: &Path) {}
 
 fn cleanup_stale_orphan(s: &Service, exe: &Path) {
     let is_db = s.id == "mariadb" || s.id == "mysql";
-    let locked_db = is_db && is_mariadb_ibdata_locked(exe);
+    let locked_db = is_db && is_mariadb_ibdata_locked(&s.id);
     let port_busy = is_port_in_use(s.port);
     if !locked_db && !port_busy {
         return;
     }
     terminate_stale_owned_process(exe);
     for _ in 0..15 {
-        let still_locked = is_db && is_mariadb_ibdata_locked(exe);
+        let still_locked = is_db && is_mariadb_ibdata_locked(&s.id);
         let still_busy = is_port_in_use(s.port);
         if !still_locked && !still_busy {
             break;
@@ -357,7 +355,7 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
     let svc_root = bin_dir.parent().unwrap_or(bin_dir);
     match s.id.as_str() {
         "mysql" => {
-            let data_dir = svc_root.join("data");
+            let data_dir = crate::model::service_data_dir("mysql");
             if !data_dir.join("mysql").is_dir() && !data_dir.join("ibdata1").is_file() {
                 let _ = std::fs::create_dir_all(&data_dir);
                 let mut c = Command::new(exe);
@@ -375,7 +373,7 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
             }
         }
         "mariadb" => {
-            let data_dir = svc_root.join("data");
+            let data_dir = crate::model::service_data_dir("mariadb");
             if !data_dir.join("mysql").is_dir() {
                 let _ = std::fs::create_dir_all(&data_dir);
                 let init_exe = bin_dir.join("mariadb-install-db.exe");
@@ -396,7 +394,7 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
             }
         }
         "postgresql" => {
-            let data_dir = svc_root.join("data");
+            let data_dir = crate::model::service_data_dir("postgresql");
             if !data_dir.join("PG_VERSION").is_file() {
                 let _ = std::fs::create_dir_all(&data_dir);
                 let init_exe = bin_dir.join("initdb.exe");
@@ -424,13 +422,15 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
         }
         "mongodb" | "clickhouse" | "redis" | "minio" | "meilisearch" | "typesense"
         | "zincsearch" | "consul" => {
-            let _ = std::fs::create_dir_all(svc_root.join("data"));
+            let _ = std::fs::create_dir_all(crate::model::service_data_dir(&s.id));
+        }
+        "ollama" | "llamacpp" => {
+            let _ = std::fs::create_dir_all(crate::model::models_dir(&s.id));
         }
         "nginx" => {
             let _ = std::fs::create_dir_all(bin_dir.join("logs"));
             let _ = std::fs::create_dir_all(bin_dir.join("temp"));
-            let vhost_dir = crate::model::app_base_dir()
-                .join("data")
+            let vhost_dir = crate::model::binary_dir()
                 .join("nginx")
                 .join("common")
                 .join("conf")
@@ -508,7 +508,7 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
                 .args(["-g", "daemon off;"]);
         }
         "mysql" | "mariadb" => {
-            let data_dir = svc_root.join("data");
+            let data_dir = crate::model::service_data_dir(&s.id);
             cmd.arg(format!("--basedir={}", svc_root.display()))
                 .arg(format!("--datadir={}", data_dir.display()))
                 .arg(format!("--port={}", s.port))
@@ -516,7 +516,7 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
                 .arg("--console");
         }
         "postgresql" => {
-            let data_dir = svc_root.join("data");
+            let data_dir = crate::model::service_data_dir("postgresql");
             cmd.args([
                 "-D",
                 &data_dir.display().to_string(),
@@ -527,7 +527,7 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
             ]);
         }
         "mongodb" => {
-            let data_dir = svc_root.join("data");
+            let data_dir = crate::model::service_data_dir("mongodb");
             cmd.args([
                 "--dbpath",
                 &data_dir.display().to_string(),
@@ -538,7 +538,7 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
             ]);
         }
         "minio" => {
-            let data_dir = svc_root.join("data");
+            let data_dir = crate::model::service_data_dir("minio");
             cmd.arg("server")
                 .arg(&data_dir)
                 .args([
@@ -549,7 +549,7 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
                 ]);
         }
         "meilisearch" => {
-            let data_dir = svc_root.join("data");
+            let data_dir = crate::model::service_data_dir("meilisearch");
             cmd.args([
                 "--db-path",
                 &data_dir.display().to_string(),
@@ -558,7 +558,7 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
             ]);
         }
         "typesense" => {
-            let data_dir = svc_root.join("data");
+            let data_dir = crate::model::service_data_dir("typesense");
             cmd.args([
                 "--data-dir",
                 &data_dir.display().to_string(),
@@ -571,12 +571,12 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
             ]);
         }
         "zincsearch" => {
-            let data_dir = svc_root.join("data");
+            let data_dir = crate::model::service_data_dir("zincsearch");
             cmd.env("ZINC_DATA_PATH", &data_dir)
                 .env("ZINC_SERVER_PORT", s.port.to_string());
         }
         "consul" => {
-            let data_dir = svc_root.join("data");
+            let data_dir = crate::model::service_data_dir("consul");
             cmd.args([
                 "agent",
                 "-dev",
@@ -595,10 +595,12 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
             }
         }
         "ollama" => {
-            cmd.arg("serve");
+            let ollama_models = crate::model::models_dir("ollama");
+            let _ = std::fs::create_dir_all(&ollama_models);
+            cmd.env("OLLAMA_MODELS", ollama_models).arg("serve");
         }
         "redis" => {
-            let data_dir = svc_root.join("data");
+            let data_dir = crate::model::service_data_dir("redis");
             if Path::new(&s.cfg_path).is_file() {
                 cmd.arg(&s.cfg_path);
             } else if s.port != 0 {
@@ -613,7 +615,7 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
             }
         }
         "llamacpp" if s.port != 0 => {
-            if let Some(model_path) = find_llamacpp_gguf(s) {
+            if let Some(model_path) = find_llamacpp_gguf() {
                 cmd.arg("-m").arg(model_path);
             }
             cmd.args([
@@ -631,9 +633,8 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
     }
 }
 
-fn find_llamacpp_gguf(s: &Service) -> Option<PathBuf> {
-    let bin_dir = bins::folder(s);
-    let models_dir = bin_dir.parent()?.join("models");
+fn find_llamacpp_gguf() -> Option<PathBuf> {
+    let models_dir = crate::model::models_dir("llamacpp");
     let preferred = models_dir.join("qwen2.5-0.5b-instruct-q4_k_m.gguf");
     if preferred.is_file() {
         return Some(preferred);

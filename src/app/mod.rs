@@ -8,7 +8,7 @@ use crate::infra::cron_runner::CronRunner;
 use crate::infra::installer::InstallManager;
 use crate::infra::process::ProcessManager;
 use crate::model::{
-    app_base_dir, default_services, default_sites, now_secs, CronJob, Group, Pal, Service, Site,
+    default_services, default_sites, now_secs, CronJob, Group, Pal, Service, Site,
     SvcState,
 };
 use crate::theme;
@@ -568,7 +568,7 @@ impl App {
             toasts: Vec::new(),
             toast: None,
             setup_root: "./www".to_string(),
-            setup_bins_dir: app_base_dir().join("data").display().to_string(),
+            setup_bins_dir: crate::model::binary_dir().display().to_string(),
             setup_proxy_host: String::new(),
             setup_proxy_port: "7890".to_string(),
             setup_autostart: false,
@@ -641,7 +641,7 @@ impl App {
                 let _ = crate::app::actions::write_vhost(site);
             }
         }
-        // Honestly detect bundled GGUF files in data/llamacpp/models/.
+        // Honestly detect bundled GGUF files in models/llamacpp/.
         let llama_models_dir = std::path::PathBuf::from(&app.models_llamacpp);
         if let Some(llama) = app.services.iter_mut().find(|s| s.id == "llamacpp") {
             for m in &mut llama.models {
@@ -1012,7 +1012,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.8")
+                            RichText::new("RustEnv 0.2.9")
                                 .size(12.6)
                                 .color(pal.muted),
                         );

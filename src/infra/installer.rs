@@ -205,7 +205,7 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
 /// `data/<svc_id>/` while strictly preserving default system config files,
 /// vhosts, logs, and database data directories.
 pub fn uninstall_service(svc: &Service) -> Result<String, String> {
-    let svc_dir = crate::model::app_base_dir().join("data").join(&svc.id);
+    let svc_dir = crate::model::binary_dir().join(&svc.id);
     let mut removed_items = 0usize;
 
     // 1. Remove `data/<svc_id>/bin` (keep any config files if user stored them under `common/conf` or `conf`).
@@ -1075,8 +1075,7 @@ pub fn scaffold_framework(
         }
         2 => {
             // Laravel Rust (Loco/Axum-style starter using local Rust toolchain).
-            let cargo = crate::model::app_base_dir()
-                .join("data")
+            let cargo = crate::model::binary_dir()
                 .join("rust")
                 .join("bin")
                 .join("cargo.exe");

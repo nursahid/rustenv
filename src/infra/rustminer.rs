@@ -4,7 +4,6 @@
 // window (built from `F:\rust-projects\rustminer`). If Rustminer is already open,
 // restores and brings its window to the foreground.
 
-use crate::model::app_base_dir;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 
@@ -64,8 +63,7 @@ impl RustminerManager {
         } else {
             "rustminer"
         };
-        app_base_dir()
-            .join("data")
+        crate::model::apps_dir()
             .join("rustminer")
             .join("bin")
             .join(name)

@@ -1,7 +1,7 @@
 // FlyEnv settings & data importer (sites, project paths, compatible DB data
 // folders, Ollama models, and default AI configuration).
 
-use crate::model::{app_base_dir, Site};
+use crate::model::Site;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -85,7 +85,6 @@ pub fn scan_flyenv(root: &Path) -> FlyEnvScan {
         }
     }
 
-    let rustenv_data = app_base_dir().join("data");
     let mut db_folders = Vec::new();
     let db_specs: [(&str, &str, &str, &str); 5] = [
         ("mariadb", "MariaDB", "mariadb", "data"),
@@ -101,12 +100,12 @@ pub fn scan_flyenv(root: &Path) -> FlyEnvScan {
                 svc_id: svc_id.to_string(),
                 label: label.to_string(),
                 src: found,
-                dst: rustenv_data.join(svc_id).join("data"),
+                dst: crate::model::service_data_dir(svc_id),
             });
         }
     }
 
-    let ollama_models_dst = rustenv_data.join("ollama").join("models");
+    let ollama_models_dst = crate::model::models_dir("ollama");
     let ollama_models_src = [
         server_dir.join("ollama").join("models"),
         std::env::var("USERPROFILE")

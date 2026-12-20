@@ -14,7 +14,7 @@
 ; file, named RustEnv-Setup-<version>.exe.
 
 #define MyAppName "RustEnv"
-#define MyAppVersion "0.2.8"
+#define MyAppVersion "0.2.9"
 #define MyAppPublisher "Nur Sahid, S.P, M.Kom."
 #define MyAppExeName "rustenv.exe"
 #ifdef BundleAll
@@ -68,34 +68,41 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Dirs]
-; The four folders behind the "Web stack" startup group. They exist as soon as
-; the installer finishes, so a real nginx, PHP, MySQL or Rust build can be
-; dropped straight in and the panel finds it there.
-Name: "{app}\data\nginx\bin"
-Name: "{app}\data\php\bin"
-Name: "{app}\data\mysql\bin"
-Name: "{app}\data\rust\bin"
+; Core RustEnv folder layout:
+;   binary\   — managed service binaries, configs, vhosts, certs, logs
+;   database\ — database & cache data folders (e.g. database\mysql-data)
+;   apps\     — bundled third-party desktop apps (e.g. apps\rustminer\bin)
+;   models\   — AI model storage (models\ollama, models\llamacpp)
+Name: "{app}\binary\nginx\bin"
+Name: "{app}\binary\php\bin"
+Name: "{app}\binary\mysql\bin"
+Name: "{app}\binary\rust\bin"
+Name: "{app}\database"
+Name: "{app}\apps\rustminer\bin"
+Name: "{app}\models\ollama"
+Name: "{app}\models\llamacpp"
 
 [Files]
 Source: "target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 
 #ifdef BundleAll
-; Optional full offline build: includes local service binaries and models.
-Source: "data\*"; DestDir: "{app}\data"; Excludes: "*.log,*.err,*.pid,mariadb\data\*"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+; Optional full offline build: includes local service binaries and bundled apps.
+Source: "binary\*"; DestDir: "{app}\binary"; Excludes: "*.log,*.err,*.pid"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "apps\rustminer\bin\*"; DestDir: "{app}\apps\rustminer\bin"; Flags: ignoreversion skipifsourcedoesntexist
 #elif defined(WebStackBundle)
-; Standalone WebStack bundle: includes Nginx, PHP, and MySQL binaries + certs/vhosts/www.
-Source: "data\nginx\*"; DestDir: "{app}\data\nginx"; Excludes: "*.log,*.err,*.pid"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
-Source: "data\php\*"; DestDir: "{app}\data\php"; Excludes: "*.log,*.err,*.pid"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
-Source: "data\mysql\*"; DestDir: "{app}\data\mysql"; Excludes: "*.log,*.err,*.pid,*.pdb,data\*"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
-Source: "data\certs\*"; DestDir: "{app}\data\certs"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
-Source: "data\rustminer\bin\*"; DestDir: "{app}\data\rustminer\bin"; Flags: ignoreversion skipifsourcedoesntexist
+; Standalone WebStack bundle: includes Nginx, PHP, and MySQL binaries + certs/vhosts/apps/www.
+Source: "binary\nginx\*"; DestDir: "{app}\binary\nginx"; Excludes: "*.log,*.err,*.pid"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "binary\php\*"; DestDir: "{app}\binary\php"; Excludes: "*.log,*.err,*.pid"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "binary\mysql\*"; DestDir: "{app}\binary\mysql"; Excludes: "*.log,*.err,*.pid,*.pdb"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "binary\certs\*"; DestDir: "{app}\binary\certs"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "apps\rustminer\bin\*"; DestDir: "{app}\apps\rustminer\bin"; Flags: ignoreversion skipifsourcedoesntexist
 #else
-; Default lean installer: ships only lightweight certs, vhosts, and default sites.
+; Default lean installer: ships only lightweight certs, vhosts, Rustminer, and default sites.
 ; Service binaries (Web Stack, Data & cache, Local AI) and the default llama.cpp
 ; GGUF model are installed/downloaded on demand when you click Start / Start all.
-Source: "data\certs\*"; DestDir: "{app}\data\certs"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
-Source: "data\nginx\common\*"; DestDir: "{app}\data\nginx\common"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
-Source: "data\rustminer\bin\*"; DestDir: "{app}\data\rustminer\bin"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "binary\certs\*"; DestDir: "{app}\binary\certs"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "binary\nginx\common\*"; DestDir: "{app}\binary\nginx\common"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "apps\rustminer\bin\*"; DestDir: "{app}\apps\rustminer\bin"; Flags: ignoreversion skipifsourcedoesntexist
 #endif
 Source: "www\*"; DestDir: "{app}\www"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 

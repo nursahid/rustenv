@@ -15,6 +15,13 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.9
+- **Restrukturisasi Folder Instalasi RustEnv**:
+  - `binary/`: Menyimpan seluruh subfolder binary layanan (menggantikan folder `data/` sebelumnya), sertifikat TLS (`binary/certs/`), dan vhost/konfigurasi layanan.
+  - `database/`: Menyimpan seluruh data database/cache secara terpisah per layanan (mis. `database/mysql-data`, `database/mariadb-data`, `database/postgresql-data`, `database/mongodb-data`, `database/redis-data`) agar aman saat install/uninstall binary.
+  - `apps/`: Menyimpan aplikasi pihak ketiga bawaan seperti Rustminer (`apps/rustminer/bin/rustminer.exe`).
+  - `models/`: Menyimpan model AI lokal untuk Ollama (`models/ollama`) dan llama.cpp (`models/llamacpp`).
+
 ### v0.2.8
 - **Tab `General` Khusus Layanan Flutter**: Halaman layanan **Flutter** kini memiliki dashboard **General** lengkap dengan 5 kartu status KPI (`FLUTTER`, `DART`, `CHANNEL`, `ANDROID SDK`, `ADB DEVICES`), panel **SDK Details** & **Environment** & **Doctor Snapshot** (*live* + tombol *Refresh*), **Command Center** interaktif (*Flutter SDK*, *Pub Tools*, *Build*, *Quality*, *Doctor*), serta **Console Output** gelap dengan tombol *Copy* & *Clear*.
 

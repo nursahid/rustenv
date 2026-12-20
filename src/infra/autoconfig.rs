@@ -418,7 +418,7 @@ pub fn run_auto_config(
             if let Some((src_crt, src_key)) =
                 scan.site_certs.get(&updated.domain.to_ascii_lowercase())
             {
-                let certs_dir = app_base_dir().join("data").join("certs");
+                let certs_dir = crate::model::binary_dir().join("certs");
                 let _ = std::fs::create_dir_all(&certs_dir);
                 let _ = std::fs::copy(src_crt, certs_dir.join(format!("{}.crt", updated.domain)));
                 let _ = std::fs::copy(src_key, certs_dir.join(format!("{}.key", updated.domain)));

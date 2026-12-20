@@ -13,7 +13,7 @@ use std::path::PathBuf;
 
 pub fn vhost_path_for(site: &Site) -> PathBuf {
     let srv = site.server.to_ascii_lowercase();
-    let base = app_base_dir().join("data");
+    let base = crate::model::binary_dir();
     if srv == "nginx" {
         base.join("nginx")
             .join("common")
@@ -73,7 +73,7 @@ pub fn write_vhost(site: &Site) -> Result<PathBuf, String> {
         if site.ssl {
             let _ = ensure_site_ssl_cert(&site.domain);
         }
-        let certs_dir = app_base_dir().join("data").join("certs");
+        let certs_dir = crate::model::binary_dir().join("certs");
         let domain_crt = certs_dir.join(format!("{}.crt", site.domain));
         let domain_key = certs_dir.join(format!("{}.key", site.domain));
         let (crt, key) = if domain_crt.is_file() && domain_key.is_file() {
@@ -90,8 +90,7 @@ pub fn write_vhost(site: &Site) -> Result<PathBuf, String> {
         } else {
             String::new()
         };
-        let fastcgi_params = app_base_dir()
-            .join("data")
+        let fastcgi_params = crate::model::binary_dir()
             .join("nginx")
             .join("bin")
             .join("conf")
@@ -235,7 +234,7 @@ fn ensure_local_root_ca(openssl: &std::path::Path, certs_dir: &std::path::Path) 
 /// Generates a real SAN certificate (`DNS:<domain>`) signed by RustEnv Local Root CA
 /// when OpenSSL is available so Chrome/Edge does not show "Your connection is not private".
 pub fn ensure_site_ssl_cert(domain: &str) -> Result<(), String> {
-    let certs_dir = app_base_dir().join("data").join("certs");
+    let certs_dir = crate::model::binary_dir().join("certs");
     let _ = std::fs::create_dir_all(&certs_dir);
     let crt = certs_dir.join(format!("{}.crt", domain));
     let key = certs_dir.join(format!("{}.key", domain));
@@ -1319,15 +1318,15 @@ impl App {
                 }
             }
             Act::RevealDataDir => {
-                let dir = app_base_dir().join("data");
+                let dir = crate::model::binary_dir();
                 let _ = std::fs::create_dir_all(&dir);
                 match os_open::open_folder(&dir) {
                     Ok(()) => self.toast(&format!("Opened {}", dir.display())),
-                    Err(e) => self.toast(&format!("Could not open data folder: {}", e)),
+                    Err(e) => self.toast(&format!("Could not open binary folder: {}", e)),
                 }
             }
             Act::RevealCertsDir => {
-                let dir = app_base_dir().join("data").join("certs");
+                let dir = crate::model::binary_dir().join("certs");
                 let _ = std::fs::create_dir_all(&dir);
                 match os_open::open_folder(&dir) {
                     Ok(()) => self.toast(&format!("Opened {}", dir.display())),

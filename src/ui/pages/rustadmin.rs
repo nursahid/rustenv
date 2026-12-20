@@ -149,7 +149,7 @@ impl App {
                             }
                             ui.label(
                                 RichText::new(format!(
-                                    "Starts {} on port {} (requires binary in data/{}/bin).",
+                                    "Starts {} on port {} (requires binary in binary/{}/bin).",
                                     d.label(),
                                     port,
                                     d.service_id()

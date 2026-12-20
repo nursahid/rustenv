@@ -46,21 +46,9 @@ pub fn top_up_web_stack(groups: &mut [StartupGroup]) {
 
 pub fn default_models_dir(target: usize) -> String {
     if target != 0 {
-        return crate::model::app_base_dir()
-            .join("data")
-            .join("llamacpp")
-            .join("models")
-            .display()
-            .to_string();
-    }
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
-        .unwrap_or_default();
-    let tail = ".ollama\\models";
-    if home.is_empty() {
-        tail.to_string()
+        crate::model::models_dir("llamacpp").display().to_string()
     } else {
-        format!("{}\\{}", home, tail)
+        crate::model::models_dir("ollama").display().to_string()
     }
 }
 
@@ -200,7 +188,9 @@ impl App {
                     let stale_target = low.contains("\\target\\release\\data")
                         || low.contains("\\target\\debug\\data")
                         || low.contains("/target/release/data")
-                        || low.contains("/target/debug/data");
+                        || low.contains("/target/debug/data")
+                        || low.ends_with("\\data")
+                        || low.ends_with("/data");
                     if !val.is_empty() && !stale_target {
                         self.setup_bins_dir = val.to_string();
                     }

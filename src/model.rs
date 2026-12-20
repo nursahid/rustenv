@@ -13,17 +13,44 @@ pub fn app_base_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."));
 
     // When running from `target/debug` or `target/release` inside a Cargo
-    // workspace, always resolve to the workspace root where `data/` lives.
+    // workspace, always resolve to the workspace root where `binary/` lives.
     let mut probe = exe_dir.as_path();
     for _ in 0..3 {
         if let Some(parent) = probe.parent() {
-            if parent.join("Cargo.toml").is_file() && parent.join("data").is_dir() {
+            if parent.join("Cargo.toml").is_file()
+                && (parent.join("binary").is_dir() || parent.join("data").is_dir())
+            {
                 return parent.to_path_buf();
             }
             probe = parent;
         }
     }
     exe_dir
+}
+
+/// Root folder for all managed service binaries, configs, vhosts, certs, and logs (`<root>/binary`).
+pub fn binary_dir() -> PathBuf {
+    app_base_dir().join("binary")
+}
+
+/// Root folder for database/cache/search service data directories (`<root>/database`).
+pub fn database_dir() -> PathBuf {
+    app_base_dir().join("database")
+}
+
+/// Per-service database/storage data folder (`<root>/database/<svc_id>-data`, e.g. `database/mysql-data`).
+pub fn service_data_dir(svc_id: &str) -> PathBuf {
+    database_dir().join(format!("{}-data", svc_id))
+}
+
+/// Root folder for third-party bundled desktop apps (`<root>/apps`, e.g. `apps/rustminer/bin`).
+pub fn apps_dir() -> PathBuf {
+    app_base_dir().join("apps")
+}
+
+/// Per-provider AI models folder (`<root>/models/<provider>`, e.g. `models/ollama`, `models/llamacpp`).
+pub fn models_dir(provider: &str) -> PathBuf {
+    app_base_dir().join("models").join(provider)
 }
 
 // ---------------------------------------------------------------------------
@@ -353,25 +380,22 @@ struct SvcDef<'a> {
 }
 
 fn svc(d: SvcDef<'_>) -> Service {
-    let base = app_base_dir();
+    let bin_root = binary_dir();
     let cfg_path = if d.id == "nginx" {
-        base.join("data")
+        bin_root
             .join("nginx")
             .join("common")
             .join("conf")
             .join("nginx.conf")
     } else {
-        base.join("data")
-            .join(d.id)
-            .join(format!("{}.conf", d.id))
+        bin_root.join(d.id).join(format!("{}.conf", d.id))
     };
-    let log_path = base
-        .join("data")
+    let log_path = bin_root
         .join(d.id)
         .join("logs")
         .join(format!("{}.log", d.id));
     let exe = os_exe(d.win_exe, d.unix_exe);
-    let bin_path = base.join("data").join(d.id).join("bin").join(&exe);
+    let bin_path = bin_root.join(d.id).join("bin").join(&exe);
     let mut s = Service {
         id: d.id.to_string(),
         name: d.name.to_string(),

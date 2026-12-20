@@ -9,12 +9,15 @@ checks/
 New folder/
 .agent/
 .vscode/
-data/*/bin/
-data/*/data/
-data/*/share/
-data/*/logs/
-data/*/models/
-data/certs/
+binary/*/bin/
+binary/*/data/
+binary/*/share/
+binary/*/logs/
+binary/*/models/
+binary/certs/
+database/
+models/
+apps/*/bin/
 craft.json
 feed.json
 transcript.json
