@@ -15,6 +15,11 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.13
+- **Mode `Edit` Ringkas pada Kartu `Environment` Flutter**: Kartu **Environment** kini tampil seragam (lebar identik dengan **SDK Details** & **Doctor Snapshot**) dengan tombol **Edit**. Saat diklik, form berubah menjadi input + tombol **Browse** folder Explorer serta **Save** / **Cancel**, dan menampilkan alert **Toastr** konfirmasi (*"Environment Flutter berhasil diubah"*) saat disimpan.
+- **Perbaikan Startup Flutter (`WHERE` & `git` di PATH)**: Menambahkan `enriched_windows_path` (`C:\Windows\System32`, PowerShell, `Git\cmd`, `FLUTTER_ROOT\bin`, `ANDROID_HOME\platform-tools`, `JAVA_HOME\bin`) untuk `ProcessManager` dan runner Flutter serta menangani Flutter sebagai *CLI toolchain* (`flutter --version`), menyelesaikan error `'WHERE' is not recognized` dan `Unable to find git in your PATH`.
+- **Auto-Fix `Dart`, `Channel`, & `ADB Devices`**: Menambahkan fallback pembacaan metadata SDK (`flutter.version.json`, `dart-sdk/version`, `.git/HEAD`), status **ADB ready** yang akurat, serta tombol **`Fix SDK & ADB`** di **Command Center** Flutter untuk otomatis memperbaiki `FLUTTER_ROOT` / `ANDROID_HOME`, menyetel channel `stable`, dan me-restart server `adb` + memindai perangkat.
+
 ### v0.2.12
 - **Perbaikan Instalasi & Startup `Apache`**: Dialihkan dari `winget` (`ApacheHaus.ApacheHTTPServer`) ke arsip ZIP portabel resmi **Apache Lounge 2.4.66 Win64 VS17** lengkap dengan ekstraksi `modules/`, `conf/`, `htdocs/` dan auto-konfigurasi `SRVROOT` + `Listen 8081`.
 - **Perbaikan Startup `Go` (`GOROOT`)**: Ekstraksi arsip ZIP kini ikut menyalin `pkg/`, `src/`, `VERSION`, dan `go.env`, serta `ProcessManager` otomatis menyetel `GOROOT` saat menjalankan `go.exe` sehingga error *`cannot find GOROOT directory`* terselesaikan.

@@ -39,7 +39,7 @@ impl Default for ProcessManager {
 }
 
 fn is_cli_toolchain(s: &Service) -> bool {
-    s.port == 0 && matches!(s.group, Group::Lang | Group::Other | Group::AiCode)
+    (s.port == 0 || s.id == "flutter") && matches!(s.group, Group::Lang | Group::Other | Group::AiCode)
 }
 
 impl ProcessManager {
@@ -489,18 +489,30 @@ fn format_launch_error(exe: &Path, err: &std::io::Error) -> String {
 }
 
 fn build_base_command(exe: &Path) -> Command {
-    if cfg!(windows)
+    let mut extra = Vec::new();
+    if let Some(dir) = exe.parent() {
+        extra.push(dir.to_path_buf());
+    }
+    let mut cmd = if cfg!(windows)
         && exe
             .extension()
             .map(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"))
             .unwrap_or(false)
     {
-        let mut c = Command::new("cmd.exe");
+        let cmd_exe = if Path::new(r"C:\Windows\System32\cmd.exe").is_file() {
+            r"C:\Windows\System32\cmd.exe"
+        } else {
+            "cmd.exe"
+        };
+        let mut c = Command::new(cmd_exe);
         c.arg("/C").arg(exe);
         c
     } else {
         Command::new(exe)
-    }
+    };
+    #[cfg(windows)]
+    cmd.env("PATH", crate::infra::env_path::enriched_windows_path(&extra));
+    cmd
 }
 
 fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {

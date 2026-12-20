@@ -1,7 +1,7 @@
 // Manages the current user's PATH environment variable (HKCU\Environment on Windows)
 // without requiring administrator privileges.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[cfg(windows)]
@@ -88,6 +88,70 @@ pub fn set_user_env_var(key: &str, value: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// Build a sanitized `PATH` string for spawned child processes on Windows/Unix.
+/// Guarantees `C:\Windows\System32` (for `WHERE.exe`, `cmd.exe`, etc.), PowerShell,
+/// Git (`binary\git\cmd`, `C:\Program Files\Git\cmd`, etc.), Flutter (`FLUTTER_ROOT\bin`),
+/// Android platform-tools, and `JAVA_HOME\bin` are present alongside the existing `PATH`.
+pub fn enriched_windows_path(extra_dirs: &[PathBuf]) -> String {
+    let mut entries: Vec<String> = Vec::new();
+    let mut push_dir = |p: PathBuf, require_exists: bool| {
+        if require_exists && !p.is_dir() {
+            return;
+        }
+        if !contains_dir(&entries, &p) {
+            entries.push(p.display().to_string());
+        }
+    };
+
+    for dir in extra_dirs {
+        push_dir(dir.clone(), false);
+    }
+
+    #[cfg(windows)]
+    {
+        let bins = crate::model::binary_dir();
+        for rel in [
+            bins.join("git").join("cmd"),
+            bins.join("git").join("bin"),
+            bins.join("git").join("mingw64").join("bin"),
+            bins.join("flutter").join("bin"),
+            PathBuf::from(r"C:\Windows\System32"),
+            PathBuf::from(r"C:\Windows\System32\Wbem"),
+            PathBuf::from(r"C:\Windows\System32\WindowsPowerShell\v1.0"),
+            PathBuf::from(r"C:\Program Files\Git\cmd"),
+            PathBuf::from(r"C:\Program Files\Git\bin"),
+            PathBuf::from(r"C:\Program Files\Git\mingw64\bin"),
+            PathBuf::from(r"C:\Program Files (x86)\Git\cmd"),
+            PathBuf::from(r"C:\Program Files (x86)\Git\bin"),
+        ] {
+            push_dir(rel, true);
+        }
+
+        for (env_key, sub) in [
+            ("FLUTTER_ROOT", "bin"),
+            ("ANDROID_HOME", "platform-tools"),
+            ("ANDROID_SDK_ROOT", "platform-tools"),
+            ("ANDROID_HOME", "emulator"),
+            ("JAVA_HOME", "bin"),
+        ] {
+            if let Ok(val) = std::env::var(env_key) {
+                let t = val.trim();
+                if !t.is_empty() {
+                    push_dir(PathBuf::from(t).join(sub), true);
+                }
+            }
+        }
+    }
+
+    if let Ok(existing) = std::env::var("PATH") {
+        for e in split_entries(&existing) {
+            push_dir(PathBuf::from(e), false);
+        }
+    }
+
+    join_entries(&entries)
 }
 
 pub fn add_entry(entries: &[String], dir: &Path) -> Vec<String> {

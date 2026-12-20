@@ -40,6 +40,8 @@ pub struct FlutterInfo {
     pub java_home: String,
     pub flutter_root: String,
     pub adb_devices: usize,
+    pub adb_ready: bool,
+    pub adb_path: String,
     pub doctor_ok: usize,
     pub doctor_warn: usize,
     pub doctor_err: usize,
@@ -75,18 +77,29 @@ pub fn resolve_flutter_exe(configured: &Path) -> (Option<PathBuf>, String) {
 }
 
 fn run_hidden(exe: &Path, args: &[&str]) -> Option<String> {
+    let mut extra = Vec::new();
+    if let Some(dir) = exe.parent() {
+        extra.push(dir.to_path_buf());
+    }
     let mut cmd = if cfg!(windows)
         && exe
             .extension()
             .map(|e| e.eq_ignore_ascii_case("bat") || e.eq_ignore_ascii_case("cmd"))
             .unwrap_or(false)
     {
-        let mut c = Command::new("cmd.exe");
+        let cmd_exe = if Path::new(r"C:\Windows\System32\cmd.exe").is_file() {
+            r"C:\Windows\System32\cmd.exe"
+        } else {
+            "cmd.exe"
+        };
+        let mut c = Command::new(cmd_exe);
         c.arg("/C").arg(exe);
         c
     } else {
         Command::new(exe)
     };
+    #[cfg(windows)]
+    cmd.env("PATH", crate::infra::env_path::enriched_windows_path(&extra));
     cmd.args(args).stdin(Stdio::null());
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
@@ -150,6 +163,23 @@ pub fn scan_flutter_info(configured_exe: &Path) -> FlutterInfo {
         if let Some(ver_out) = run_hidden(&exe, &["--version"]) {
             parse_flutter_version(&ver_out, &mut info);
         }
+        // Fallback: read cached SDK metadata directly from disk if `--version` missed any field.
+        if info.flutter_ver.is_empty() || info.dart_ver.is_empty() || info.channel.is_empty() {
+            let sdk_root = exe
+                .parent()
+                .and_then(|d| d.parent())
+                .map(|p| p.to_path_buf())
+                .or_else(|| {
+                    if info.flutter_root != "—" {
+                        Some(PathBuf::from(&info.flutter_root))
+                    } else {
+                        None
+                    }
+                });
+            if let Some(root) = sdk_root {
+                fill_from_sdk_files(&root, &mut info);
+            }
+        }
         if let Some(doc_out) = run_hidden(&exe, &["doctor"]) {
             parse_doctor_output(&doc_out, &mut info);
         }
@@ -157,8 +187,239 @@ pub fn scan_flutter_info(configured_exe: &Path) -> FlutterInfo {
         info.binary = "—".to_string();
     }
 
-    info.adb_devices = count_adb_devices(&info.android_home);
+    let (adb_ready, adb_devices, adb_path) = inspect_adb(&info.android_home, &info.android_sdk_root);
+    info.adb_ready = adb_ready;
+    info.adb_devices = adb_devices;
+    info.adb_path = adb_path;
     info
+}
+
+fn extract_json_str<'a>(raw: &'a str, key: &str) -> Option<&'a str> {
+    let needle = format!("\"{}\"", key);
+    let idx = raw.find(&needle)?;
+    let rest = &raw[idx + needle.len()..];
+    let colon = rest.find(':')?;
+    let after_colon = rest[colon + 1..].trim_start();
+    let after_quote = after_colon.strip_prefix('"')?;
+    let end = after_quote.find('"')?;
+    Some(&after_quote[..end])
+}
+
+fn fill_from_sdk_files(sdk_root: &Path, info: &mut FlutterInfo) {
+    let ver_json = sdk_root.join("bin").join("cache").join("flutter.version.json");
+    if let Ok(raw) = std::fs::read_to_string(&ver_json) {
+        if info.flutter_ver.is_empty() {
+            if let Some(s) = extract_json_str(&raw, "frameworkVersion") {
+                info.flutter_ver = s.trim().to_string();
+            }
+        }
+        if info.channel.is_empty() {
+            if let Some(s) = extract_json_str(&raw, "channel") {
+                info.channel = s.trim().to_string();
+            }
+        }
+        if info.dart_ver.is_empty() {
+            if let Some(s) = extract_json_str(&raw, "dartSdkVersion") {
+                info.dart_ver = s.split_whitespace().next().unwrap_or(s).trim().to_string();
+            }
+        }
+        if info.engine.is_empty() {
+            if let Some(s) = extract_json_str(&raw, "engineRevision") {
+                info.engine = s.chars().take(10).collect();
+            }
+        }
+        if info.build_date == "—" || info.build_date.is_empty() {
+            if let Some(s) = extract_json_str(&raw, "frameworkCommitDate") {
+                if s.len() >= 10 {
+                    info.build_date = s[..10].to_string();
+                }
+            }
+        }
+    }
+    if info.flutter_ver.is_empty() {
+        if let Ok(v) = std::fs::read_to_string(sdk_root.join("version")) {
+            let t = v.trim();
+            if !t.is_empty() {
+                info.flutter_ver = t.to_string();
+            }
+        }
+    }
+    if info.dart_ver.is_empty() {
+        let dart_ver = sdk_root.join("bin").join("cache").join("dart-sdk").join("version");
+        if let Ok(v) = std::fs::read_to_string(dart_ver) {
+            let t = v.trim();
+            if !t.is_empty() {
+                info.dart_ver = t.split_whitespace().next().unwrap_or(t).to_string();
+            }
+        }
+    }
+    if info.channel.is_empty() {
+        if let Ok(head) = std::fs::read_to_string(sdk_root.join(".git").join("HEAD")) {
+            if let Some(branch) = head.trim().strip_prefix("ref: refs/heads/") {
+                info.channel = branch.trim().to_string();
+            }
+        }
+    }
+}
+
+fn find_adb_exe(android_home: &str, android_sdk_root: &str) -> Option<PathBuf> {
+    let exe_name = if cfg!(windows) { "adb.exe" } else { "adb" };
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    for root in [android_home, android_sdk_root] {
+        if root != "—" && !root.trim().is_empty() {
+            candidates.push(PathBuf::from(root.trim()).join("platform-tools").join(exe_name));
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(local) = std::env::var("LOCALAPPDATA") {
+            candidates.push(
+                PathBuf::from(local)
+                    .join("Android")
+                    .join("Sdk")
+                    .join("platform-tools")
+                    .join(exe_name),
+            );
+        }
+        candidates.push(PathBuf::from(r"E:\android-sdk\platform-tools").join(exe_name));
+        candidates.push(PathBuf::from(r"C:\Android\Sdk\platform-tools").join(exe_name));
+    }
+    let path_env = crate::infra::env_path::enriched_windows_path(&[]);
+    for dir in std::env::split_paths(&path_env) {
+        let p = dir.join(exe_name);
+        if p.is_file() {
+            candidates.push(p);
+            break;
+        }
+    }
+    candidates.into_iter().find(|p| p.is_file())
+}
+
+fn inspect_adb(android_home: &str, android_sdk_root: &str) -> (bool, usize, String) {
+    let Some(adb) = find_adb_exe(android_home, android_sdk_root) else {
+        return (false, 0, String::new());
+    };
+    let adb_path = adb.display().to_string();
+    let Some(out) = run_hidden(&adb, &["devices"]) else {
+        return (false, 0, adb_path);
+    };
+    let count = out
+        .lines()
+        .skip(1)
+        .filter(|l| {
+            let parts: Vec<&str> = l.split_whitespace().collect();
+            parts.len() >= 2 && parts[1] == "device"
+        })
+        .count();
+    (true, count, adb_path)
+}
+
+/// Auto-fix Flutter PATH, SDK metadata (Dart / Channel), and ADB server status.
+/// Returns a human-readable diagnostic log for the Console Output panel.
+pub fn run_flutter_fix(configured_exe: &Path) -> String {
+    let mut log = String::from("=== RustEnv Flutter Auto-Fix (SDK, Dart, Channel & ADB) ===\n");
+
+    // 1. Check Flutter executable & auto-set FLUTTER_ROOT if empty
+    let (exe_opt, src) = resolve_flutter_exe(configured_exe);
+    match &exe_opt {
+        Some(exe) => {
+            log.push_str(&format!("[OK] Flutter binary ({}): {}\n", src, exe.display()));
+            if env_or_dash("FLUTTER_ROOT") == "—" {
+                if let Some(root) = exe.parent().and_then(|d| d.parent()) {
+                    let root_str = root.display().to_string();
+                    match crate::infra::env_path::set_user_env_var("FLUTTER_ROOT", &root_str) {
+                        Ok(()) => log.push_str(&format!("[FIX] Set FLUTTER_ROOT = {}\n", root_str)),
+                        Err(e) => log.push_str(&format!("[WARN] Could not set FLUTTER_ROOT: {}\n", e)),
+                    }
+                }
+            }
+        }
+        None => {
+            log.push_str("[ERR] Flutter binary not found. Install Flutter or set its Binary path first.\n");
+            return log;
+        }
+    }
+
+    // 2. Verify Windows System32 (WHERE) & Git availability via enriched PATH
+    let enriched = crate::infra::env_path::enriched_windows_path(&[]);
+    let has_git = std::env::split_paths(&enriched)
+        .any(|d| d.join(if cfg!(windows) { "git.exe" } else { "git" }).is_file());
+    if has_git {
+        log.push_str("[OK] Git & System32 (WHERE) detected in enriched PATH.\n");
+    } else {
+        log.push_str("[WARN] Git not found in standard directories. Install Git service in RustEnv.\n");
+    }
+
+    // 3. Verify Flutter / Dart / Channel via `flutter --version`
+    if let Some(ref exe) = exe_opt {
+        log.push_str("\n$ flutter --version\n");
+        if let Some(ver_out) = run_hidden(exe, &["--version"]) {
+            log.push_str(&ver_out);
+            if !ver_out.ends_with('\n') {
+                log.push('\n');
+            }
+            let mut probe = FlutterInfo::default();
+            parse_flutter_version(&ver_out, &mut probe);
+            if probe.channel.is_empty() || probe.channel.eq_ignore_ascii_case("unknown") {
+                log.push_str("\n[FIX] Channel missing/unknown — switching to stable channel...\n$ flutter channel stable\n");
+                if let Some(ch_out) = run_hidden(exe, &["channel", "stable"]) {
+                    log.push_str(&ch_out);
+                    if !ch_out.ends_with('\n') {
+                        log.push('\n');
+                    }
+                }
+            }
+        } else {
+            log.push_str("[ERR] Failed to execute flutter --version\n");
+        }
+    }
+
+    // 4. Restart ADB daemon & detect Android devices / emulators
+    let android_home = env_or_dash("ANDROID_HOME");
+    let android_sdk_root = env_or_dash("ANDROID_SDK_ROOT");
+    if let Some(adb) = find_adb_exe(&android_home, &android_sdk_root) {
+        log.push_str(&format!("\n[OK] ADB found: {}\n", adb.display()));
+        if android_home == "—" {
+            if let Some(sdk_dir) = adb.parent().and_then(|d| d.parent()) {
+                let s = sdk_dir.display().to_string();
+                let _ = crate::infra::env_path::set_user_env_var("ANDROID_HOME", &s);
+                let _ = crate::infra::env_path::set_user_env_var("ANDROID_SDK_ROOT", &s);
+                log.push_str(&format!("[FIX] Set ANDROID_HOME & ANDROID_SDK_ROOT = {}\n", s));
+            }
+        }
+        log.push_str("$ adb kill-server && adb start-server && adb devices\n");
+        let _ = run_hidden(&adb, &["kill-server"]);
+        if let Some(start_out) = run_hidden(&adb, &["start-server"]) {
+            if !start_out.trim().is_empty() {
+                log.push_str(&start_out);
+                if !start_out.ends_with('\n') {
+                    log.push('\n');
+                }
+            }
+        }
+        if let Some(dev_out) = run_hidden(&adb, &["devices", "-l"]) {
+            log.push_str(&dev_out);
+            if !dev_out.ends_with('\n') {
+                log.push('\n');
+            }
+        }
+    } else {
+        log.push_str("\n[ERR] adb.exe not found. Set ANDROID_HOME to your Android SDK folder (containing platform-tools\\adb.exe).\n");
+    }
+
+    // 5. List Flutter devices & emulators
+    if let Some(ref exe) = exe_opt {
+        log.push_str("\n$ flutter devices\n");
+        if let Some(dev_out) = run_hidden(exe, &["devices"]) {
+            log.push_str(&dev_out);
+            if !dev_out.ends_with('\n') {
+                log.push('\n');
+            }
+        }
+    }
+
+    log.push_str("\n=== Auto-Fix complete. Refreshing SDK & ADB status... ===\n");
+    log
 }
 
 fn env_or_dash(key: &str) -> String {
@@ -167,39 +428,6 @@ fn env_or_dash(key: &str) -> String {
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "—".to_string())
-}
-
-fn count_adb_devices(android_home: &str) -> usize {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if android_home != "—" {
-        candidates.push(
-            PathBuf::from(android_home)
-                .join("platform-tools")
-                .join(if cfg!(windows) { "adb.exe" } else { "adb" }),
-        );
-    }
-    if let Ok(path_env) = std::env::var("PATH") {
-        for dir in std::env::split_paths(&path_env) {
-            let p = dir.join(if cfg!(windows) { "adb.exe" } else { "adb" });
-            if p.is_file() {
-                candidates.push(p);
-                break;
-            }
-        }
-    }
-    let Some(adb) = candidates.into_iter().find(|p| p.is_file()) else {
-        return 0;
-    };
-    let Some(out) = run_hidden(&adb, &["devices"]) else {
-        return 0;
-    };
-    out.lines()
-        .skip(1)
-        .filter(|l| {
-            let parts: Vec<&str> = l.split_whitespace().collect();
-            parts.len() >= 2 && parts[1] == "device"
-        })
-        .count()
 }
 
 pub fn parse_flutter_version(text: &str, info: &mut FlutterInfo) {

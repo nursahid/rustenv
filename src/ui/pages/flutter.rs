@@ -41,6 +41,23 @@ impl App {
         });
     }
 
+    pub fn trigger_flutter_fix(&mut self, s: &Service) {
+        if self.flutter_cmd_rx.is_some() {
+            self.toast("A Flutter command is already running…");
+            return;
+        }
+        let exe = bins::program_path(s);
+        self.flutter_cmd_busy = true;
+        self.flutter_console =
+            "=== Running Flutter Auto-Fix (SDK, Dart, Channel & ADB)... ===\n".to_string();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.flutter_cmd_rx = Some(rx);
+        std::thread::spawn(move || {
+            let out = flutter::run_flutter_fix(&exe);
+            let _ = tx.send(out);
+        });
+    }
+
     pub fn tab_flutter_general(&mut self, ui: &mut egui::Ui, s: &Service) {
         let pal = self.pal;
         if !self.flutter_info.scanned && self.flutter_scan_rx.is_none() {
@@ -60,6 +77,7 @@ impl App {
         }
         let scanning = self.flutter_scan_rx.is_some();
         let mut do_refresh = false;
+        let mut do_auto_fix = false;
         let mut save_env_all = false;
         let mut browse_env_idx: Option<usize> = None;
         let mut run_cmd: Option<(&str, Vec<&str>)> = None;
@@ -83,9 +101,11 @@ impl App {
         } else {
             "Not ready".to_string()
         };
-        let adb_ok = info.adb_devices > 0;
-        let adb_val = if adb_ok {
+        let adb_ok = info.adb_devices > 0 || info.adb_ready;
+        let adb_val = if info.adb_devices > 0 {
             format!("{} connected", info.adb_devices)
+        } else if info.adb_ready {
+            "ADB ready (0)".to_string()
         } else {
             "No devices".to_string()
         };
@@ -202,7 +222,7 @@ impl App {
                             });
                             ui.add_space(10.0);
 
-                            // Card 2: Environment (editable + native Explorer Browse)
+                            // Card 2: Environment (compact read-only by default, Edit toggles inputs + Browse)
                             section_card(ui, &pal, left_w, |ui| {
                                 ui.horizontal(|ui| {
                                     ui.label(
@@ -212,11 +232,38 @@ impl App {
                                             .color(pal.text),
                                     );
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                        if ui
+                                        if self.flutter_env_editing {
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        RichText::new("Save")
+                                                            .size(11.6)
+                                                            .strong()
+                                                            .color(pal.ok),
+                                                    )
+                                                    .fill(pal.ok.gamma_multiply(0.14))
+                                                    .stroke(Stroke::new(
+                                                        1.0_f32,
+                                                        pal.ok.gamma_multiply(0.55),
+                                                    ))
+                                                    .rounding(Rounding::same(6.0)),
+                                                )
+                                                .on_hover_text(
+                                                    "Simpan semua variabel Environment ke Windows User Environment",
+                                                )
+                                                .clicked()
+                                            {
+                                                save_env_all = true;
+                                            }
+                                            if link_action(ui, &pal, "Cancel").clicked() {
+                                                self.flutter_env_editing = false;
+                                                self.flutter_env_loaded = false;
+                                            }
+                                        } else if ui
                                             .add(
                                                 egui::Button::new(
-                                                    RichText::new("Save")
-                                                        .size(11.8)
+                                                    RichText::new("Edit")
+                                                        .size(11.6)
                                                         .strong()
                                                         .color(pal.accent),
                                                 )
@@ -227,12 +274,19 @@ impl App {
                                                 ))
                                                 .rounding(Rounding::same(6.0)),
                                             )
-                                            .on_hover_text(
-                                                "Save all 4 variables to Windows User Environment",
-                                            )
+                                            .on_hover_text("Edit Flutter & Android Environment variables")
                                             .clicked()
                                         {
-                                            save_env_all = true;
+                                            let clean = |v: &str| {
+                                                if v == "—" { String::new() } else { v.to_string() }
+                                            };
+                                            self.flutter_env_draft = [
+                                                clean(&info.android_home),
+                                                clean(&info.android_sdk_root),
+                                                clean(&info.java_home),
+                                                clean(&info.flutter_root),
+                                            ];
+                                            self.flutter_env_editing = true;
                                         }
                                     });
                                 });
@@ -243,51 +297,62 @@ impl App {
                                     "JAVA_HOME",
                                     "FLUTTER_ROOT",
                                 ];
-                                for (ei, key) in env_keys.iter().enumerate() {
-                                    ui.label(
-                                        RichText::new(*key).size(11.0).strong().color(pal.muted),
-                                    );
-                                    ui.add_space(2.0);
-                                    ui.horizontal(|ui| {
-                                        ui.spacing_mut().item_spacing.x = 5.0;
-                                        let in_w = (ui.available_width() - 34.0).max(110.0);
-                                        let resp = ui.add(
-                                            egui::TextEdit::singleline(
-                                                &mut self.flutter_env_draft[ei],
-                                            )
-                                            .hint_text("Not set")
-                                            .margin(egui::Margin::symmetric(7.0, 4.0))
-                                            .desired_width(in_w),
+                                if !self.flutter_env_editing {
+                                    detail_kv(ui, &pal, "ANDROID_HOME", &info.android_home);
+                                    detail_kv(ui, &pal, "ANDROID_SDK_ROOT", &info.android_sdk_root);
+                                    detail_kv(ui, &pal, "JAVA_HOME", &info.java_home);
+                                    detail_kv(ui, &pal, "FLUTTER_ROOT", &info.flutter_root);
+                                } else {
+                                    let inner_w = (left_w - 28.0).max(160.0);
+                                    let in_w = (inner_w - 38.0).max(100.0);
+                                    for (ei, key) in env_keys.iter().enumerate() {
+                                        ui.label(
+                                            RichText::new(*key)
+                                                .size(11.0)
+                                                .strong()
+                                                .color(pal.muted),
                                         );
-                                        if resp.lost_focus()
-                                            && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                                        {
-                                            save_env_all = true;
-                                        }
-                                        if ui
-                                            .add(
-                                                egui::Button::new(
-                                                    RichText::new("\u{f07c}")
-                                                        .font(FontId::new(
-                                                            12.0,
-                                                            egui::FontFamily::Name(
-                                                                "fa-solid".into(),
-                                                            ),
-                                                        ))
-                                                        .color(pal.text),
+                                        ui.add_space(2.0);
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 5.0;
+                                            let resp = ui.add(
+                                                egui::TextEdit::singleline(
+                                                    &mut self.flutter_env_draft[ei],
                                                 )
-                                                .fill(pal.card2)
-                                                .stroke(Stroke::new(1.0_f32, pal.border))
-                                                .rounding(Rounding::same(6.0))
-                                                .min_size(Vec2::new(28.0, 26.0)),
-                                            )
-                                            .on_hover_text(format!("Browse folder for {}", key))
-                                            .clicked()
-                                        {
-                                            browse_env_idx = Some(ei);
-                                        }
-                                    });
-                                    ui.add_space(6.0);
+                                                .hint_text("Not set")
+                                                .margin(egui::Margin::symmetric(6.0, 4.0))
+                                                .desired_width(in_w),
+                                            );
+                                            if resp.lost_focus()
+                                                && ui.input(|i| i.key_pressed(egui::Key::Enter))
+                                            {
+                                                save_env_all = true;
+                                            }
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        RichText::new("\u{f07c}")
+                                                            .font(FontId::new(
+                                                                11.5,
+                                                                egui::FontFamily::Name(
+                                                                    "fa-solid".into(),
+                                                                ),
+                                                            ))
+                                                            .color(pal.text),
+                                                    )
+                                                    .fill(pal.card2)
+                                                    .stroke(Stroke::new(1.0_f32, pal.border))
+                                                    .rounding(Rounding::same(6.0))
+                                                    .min_size(Vec2::new(26.0, 24.0)),
+                                                )
+                                                .on_hover_text(format!("Browse folder for {}", key))
+                                                .clicked()
+                                            {
+                                                browse_env_idx = Some(ei);
+                                            }
+                                        });
+                                        ui.add_space(6.0);
+                                    }
                                 }
                             });
                             ui.add_space(10.0);
@@ -439,7 +504,7 @@ impl App {
                                                 .color(pal.muted),
                                         );
                                         ui.add_space(8.0);
-                                        ui.horizontal(|ui| {
+                                        ui.horizontal_wrapped(|ui| {
                                             if primary_button(ui, &pal, "flutter upgrade", 124.0)
                                                 .clicked()
                                             {
@@ -447,6 +512,28 @@ impl App {
                                             }
                                             if ghost_button(ui, &pal, "List channels").clicked() {
                                                 run_cmd = Some(("flutter", vec!["channel"]));
+                                            }
+                                            if ui
+                                                .add(
+                                                    egui::Button::new(
+                                                        RichText::new("Fix SDK & ADB")
+                                                            .size(12.2)
+                                                            .strong()
+                                                            .color(pal.ok),
+                                                    )
+                                                    .fill(pal.ok.gamma_multiply(0.14))
+                                                    .stroke(Stroke::new(
+                                                        1.0_f32,
+                                                        pal.ok.gamma_multiply(0.55),
+                                                    ))
+                                                    .rounding(Rounding::same(6.0)),
+                                                )
+                                                .on_hover_text(
+                                                    "Auto-fix Dart, Channel, PATH (WHERE/Git), & restart ADB server",
+                                                )
+                                                .clicked()
+                                            {
+                                                do_auto_fix = true;
                                             }
                                         });
                                         ui.add_space(10.0);
@@ -569,6 +656,9 @@ impl App {
                                             if ghost_button(ui, &pal, "flutter --version").clicked()
                                             {
                                                 run_cmd = Some(("flutter", vec!["--version"]));
+                                            }
+                                            if ghost_button(ui, &pal, "Fix SDK & ADB").clicked() {
+                                                do_auto_fix = true;
                                             }
                                         });
                                     }
@@ -695,11 +785,19 @@ impl App {
                 }
             }
             if errs.is_empty() {
-                self.toast("Flutter Environment variables saved to User Environment");
+                self.flutter_env_editing = false;
+                self.flutter_env_loaded = false;
+                self.toast_with(
+                    crate::app::ToastKind::Success,
+                    "Environment Flutter berhasil diubah",
+                );
                 self.trigger_flutter_scan(s);
             } else {
-                self.toast(&errs[0]);
+                self.toast_with(crate::app::ToastKind::Error, &errs[0]);
             }
+        }
+        if do_auto_fix {
+            self.trigger_flutter_fix(s);
         }
         if do_refresh {
             self.flutter_env_loaded = false;

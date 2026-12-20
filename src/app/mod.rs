@@ -368,6 +368,7 @@ pub struct App {
     pub flutter_console: String,
     pub flutter_env_draft: [String; 4],
     pub flutter_env_loaded: bool,
+    pub flutter_env_editing: bool,
     pub flutter_env_browse_rx: Option<Receiver<(usize, Option<String>)>>,
 
     pub cron: Vec<CronJob>,
@@ -554,6 +555,7 @@ impl App {
             flutter_console: String::new(),
             flutter_env_draft: [String::new(), String::new(), String::new(), String::new()],
             flutter_env_loaded: false,
+            flutter_env_editing: false,
             flutter_env_browse_rx: None,
             cron: Vec::new(),
             cron_modal: false,
@@ -1018,7 +1020,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.12")
+                            RichText::new("RustEnv 0.2.13")
                                 .size(12.6)
                                 .color(pal.muted),
                         );
