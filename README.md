@@ -15,6 +15,11 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.10
+- **Perbaikan PostgreSQL di Windows (Admin-Safe `pg_ctl`)**: Inisialisasi (`pg_ctl initdb`), start (`pg_ctl start -w`), dan stop (*graceful* `pg_ctl stop -m fast`) PostgreSQL kini otomatis menurunkan hak Administrator lewat `pg_ctl.exe` bawaan PostgreSQL sehingga error *"Execution of PostgreSQL by a user with administrative permissions is not permitted"* terselesaikan.
+- **Perbaikan Lokasi Model `llama.cpp` & `Ollama` (`models/`)**: Unduhan & pembacaan model `qwen2.5-0.5b-instruct-q4_k_m.gguf` kini seragam di `models/llamacpp/` (dengan migrasi otomatis dari folder lama `binary/llamacpp/models/`), dan `Ollama` memakai `models/ollama/` (`OLLAMA_MODELS`) secara konsisten termasuk migrasi `settings.ini` lama.
+- **Graceful Shutdown MariaDB & MySQL**: Penghentian MySQL/MariaDB kini selalu mengirim `mariadb-admin` / `mysqladmin shutdown` terlebih dahulu sebelum fallback `taskkill`, mencegah korupsi redo log InnoDB (`ib_logfile0`).
+
 ### v0.2.9
 - **Restrukturisasi Folder Instalasi RustEnv**:
   - `binary/`: Menyimpan seluruh subfolder binary layanan (menggantikan folder `data/` sebelumnya), sertifikat TLS (`binary/certs/`), dan vhost/konfigurasi layanan.

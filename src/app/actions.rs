@@ -505,14 +505,12 @@ impl App {
             return;
         }
 
-        // For llama.cpp, automatically download the default 4GB-RAM GGUF model if missing
-        // before launching llama-server.exe.
+        // For llama.cpp, automatically download the default 4GB-RAM GGUF model into `models/llamacpp/`
+        // if missing before launching llama-server.exe.
         if svc.id == "llamacpp" && !installer::llamacpp_has_model(svc) {
             let svc_clone = svc.clone();
-            let models_dir = folder
-                .parent()
-                .map(|p| p.join("models"))
-                .unwrap_or_else(|| folder.join("models"));
+            let models_dir = crate::model::models_dir("llamacpp");
+            let _ = std::fs::create_dir_all(&models_dir);
             let proxy = self.proxy_url();
             self.auto_start_after_install.insert("llamacpp".to_string());
             if !self.installing.contains("llamacpp") {

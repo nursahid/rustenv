@@ -27,6 +27,8 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 pub struct ProcessManager {
     children: HashMap<String, Child>,
+    child_meta: HashMap<String, (PathBuf, u16)>,
+    pg_managed: HashMap<String, (PathBuf, PathBuf, u16)>,
     active_toolchains: HashSet<String>,
 }
 
@@ -44,6 +46,8 @@ impl ProcessManager {
     pub fn new() -> Self {
         Self {
             children: HashMap::new(),
+            child_meta: HashMap::new(),
+            pg_managed: HashMap::new(),
             active_toolchains: HashSet::new(),
         }
     }
@@ -145,6 +149,48 @@ impl ProcessManager {
         // Service-specific pre-start setup (MariaDB datadir init, Nginx conf/logs/temp).
         prepare_service_runtime(s, &exe)?;
 
+        // On Windows, PostgreSQL refuses to run directly under an Administrator token.
+        // Using PostgreSQL's own `pg_ctl.exe start` automatically drops Admin privileges
+        // via CreateRestrictedToken and manages clean startup & shutdown.
+        #[cfg(windows)]
+        if s.id == "postgresql" {
+            let bin_dir = exe.parent().unwrap_or_else(|| Path::new("."));
+            let pg_ctl = bin_dir.join("pg_ctl.exe");
+            if pg_ctl.is_file() {
+                let data_dir = crate::model::service_data_dir("postgresql");
+                let mut cmd = Command::new(&pg_ctl);
+                cmd.args([
+                    "start",
+                    "-w",
+                    "-D",
+                    &data_dir.display().to_string(),
+                    "-l",
+                    &log_path.display().to_string(),
+                    "-o",
+                    &format!("-p {} -h 127.0.0.1", s.port),
+                ])
+                .current_dir(bin_dir)
+                .stdin(Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW);
+                let out = cmd.output().map_err(|e| format_launch_error(&pg_ctl, &e))?;
+                if !out.status.success() {
+                    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    let msg = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                    return Err(format!(
+                        "PostgreSQL pg_ctl start failed: {}",
+                        if !err.is_empty() { err } else { msg }
+                    ));
+                }
+                let pid = std::fs::read_to_string(data_dir.join("postmaster.pid"))
+                    .ok()
+                    .and_then(|t| t.lines().next().and_then(|l| l.trim().parse::<u32>().ok()))
+                    .unwrap_or(1);
+                self.pg_managed
+                    .insert(s.id.clone(), (pg_ctl, data_dir, s.port));
+                return Ok(pid);
+            }
+        }
+
         let log_file = OpenOptions::new()
             .create(true)
             .append(true)
@@ -173,6 +219,7 @@ impl ProcessManager {
         let child = cmd.spawn().map_err(|e| format_launch_error(&exe, &e))?;
         let pid = child.id();
         self.children.insert(s.id.clone(), child);
+        self.child_meta.insert(s.id.clone(), (exe.clone(), s.port));
 
         if s.id == "mysql" || s.id == "mariadb" {
             spawn_ensure_mysql_root(
@@ -186,11 +233,42 @@ impl ProcessManager {
     }
 
     /// Terminate a tracked service process (or deactivate a CLI toolchain).
+    /// For MySQL and MariaDB, sends a graceful SQL `shutdown` first so InnoDB
+    /// flushes `ib_logfile0` and `ibdata1` cleanly without data corruption.
     pub fn stop(&mut self, id: &str) -> bool {
         if self.active_toolchains.remove(id) {
             return true;
         }
+        if let Some((pg_ctl, data_dir, _port)) = self.pg_managed.remove(id) {
+            let mut cmd = Command::new(&pg_ctl);
+            cmd.args([
+                "stop",
+                "-D",
+                &data_dir.display().to_string(),
+                "-m",
+                "fast",
+            ])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            let _ = cmd.status();
+            return true;
+        }
+        let meta = self.child_meta.remove(id);
         if let Some(mut child) = self.children.remove(id) {
+            if (id == "mariadb" || id == "mysql") && meta.is_some() {
+                if let Some((ref exe, port)) = meta {
+                    graceful_mysql_shutdown(exe, port, id == "mariadb");
+                    for _ in 0..50 {
+                        if child.try_wait().ok().flatten().is_some() {
+                            return true;
+                        }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
+            }
             #[cfg(windows)]
             {
                 let pid = child.id();
@@ -213,6 +291,20 @@ impl ProcessManager {
     /// Check all tracked children and return `(service_id, exit_code)` for any that exited.
     pub fn poll_exited(&mut self) -> Vec<(String, Option<i32>)> {
         let mut exited = Vec::new();
+        let pg_keys: Vec<String> = self.pg_managed.keys().cloned().collect();
+        for id in pg_keys {
+            let alive = self
+                .pg_managed
+                .get(&id)
+                .map(|(_, data_dir, port)| {
+                    data_dir.join("postmaster.pid").is_file() || is_port_in_use(*port)
+                })
+                .unwrap_or(false);
+            if !alive {
+                self.pg_managed.remove(&id);
+                exited.push((id, Some(0)));
+            }
+        }
         let keys: Vec<String> = self.children.keys().cloned().collect();
         for id in keys {
             let done = self
@@ -221,6 +313,7 @@ impl ProcessManager {
                 .and_then(|c| c.try_wait().ok().flatten());
             if let Some(status) = done {
                 self.children.remove(&id);
+                self.child_meta.remove(&id);
                 exited.push((id, status.code()));
             }
         }
@@ -231,6 +324,9 @@ impl ProcessManager {
         if self.active_toolchains.contains(id) {
             return true;
         }
+        if let Some((_, data_dir, port)) = self.pg_managed.get(id) {
+            return data_dir.join("postmaster.pid").is_file() || is_port_in_use(*port);
+        }
         if let Some(child) = self.children.get_mut(id) {
             child.try_wait().ok().flatten().is_none()
         } else {
@@ -240,6 +336,10 @@ impl ProcessManager {
 
     pub fn stop_all(&mut self) {
         self.active_toolchains.clear();
+        let pg_keys: Vec<String> = self.pg_managed.keys().cloned().collect();
+        for id in pg_keys {
+            self.stop(&id);
+        }
         let keys: Vec<String> = self.children.keys().cloned().collect();
         for id in keys {
             self.stop(&id);
@@ -307,12 +407,60 @@ fn terminate_stale_owned_process(exe: &Path) {
 #[cfg(not(windows))]
 fn terminate_stale_owned_process(_exe: &Path) {}
 
+/// Send a graceful `shutdown` command to MySQL/MariaDB so InnoDB flushes
+/// all dirty pages and checkpoints `ib_logfile0` cleanly before exit.
+fn graceful_mysql_shutdown(exe: &Path, port: u16, is_mariadb: bool) {
+    let bin_dir = exe.parent().unwrap_or_else(|| Path::new("."));
+    let admins: &[&str] = if is_mariadb {
+        &["mariadb-admin.exe", "mysqladmin.exe"]
+    } else {
+        &["mysqladmin.exe", "mariadb-admin.exe"]
+    };
+    let Some(admin) = admins.iter().map(|n| bin_dir.join(n)).find(|p| p.is_file()) else {
+        return;
+    };
+    let port_str = port.to_string();
+    for pass in [Some("root"), None] {
+        let mut c = Command::new(&admin);
+        c.args([
+            "--protocol=tcp",
+            "-h",
+            "127.0.0.1",
+            "-P",
+            &port_str,
+            "-u",
+            "root",
+        ]);
+        if let Some(pw) = pass {
+            c.arg(format!("-p{}", pw));
+        }
+        c.arg("shutdown")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        c.creation_flags(CREATE_NO_WINDOW);
+        if c.status().map(|s| s.success()).unwrap_or(false) {
+            return;
+        }
+    }
+}
+
 fn cleanup_stale_orphan(s: &Service, exe: &Path) {
     let is_db = s.id == "mariadb" || s.id == "mysql";
     let locked_db = is_db && is_mariadb_ibdata_locked(&s.id);
     let port_busy = is_port_in_use(s.port);
     if !locked_db && !port_busy {
         return;
+    }
+    if is_db {
+        graceful_mysql_shutdown(exe, s.port, s.id == "mariadb");
+        for _ in 0..20 {
+            if !is_mariadb_ibdata_locked(&s.id) && !is_port_in_use(s.port) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(150));
+        }
     }
     terminate_stale_owned_process(exe);
     for _ in 0..15 {
@@ -397,8 +545,27 @@ fn prepare_service_runtime(s: &Service, exe: &Path) -> Result<(), String> {
             let data_dir = crate::model::service_data_dir("postgresql");
             if !data_dir.join("PG_VERSION").is_file() {
                 let _ = std::fs::create_dir_all(&data_dir);
+                let pg_ctl = bin_dir.join("pg_ctl.exe");
                 let init_exe = bin_dir.join("initdb.exe");
-                if init_exe.is_file() {
+                if cfg!(windows) && pg_ctl.is_file() {
+                    // `pg_ctl initdb` automatically drops Administrator privileges on Windows.
+                    let mut c = Command::new(&pg_ctl);
+                    c.args([
+                        "initdb",
+                        "-D",
+                        &data_dir.display().to_string(),
+                        "-o",
+                        "-U postgres -A trust --encoding=UTF8",
+                    ])
+                    .current_dir(bin_dir);
+                    #[cfg(windows)]
+                    c.creation_flags(CREATE_NO_WINDOW);
+                    let out = c.output().map_err(|e| format_launch_error(&pg_ctl, &e))?;
+                    if !out.status.success() {
+                        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                        return Err(format!("PostgreSQL pg_ctl initdb failed: {}", err));
+                    }
+                } else if init_exe.is_file() {
                     let mut c = Command::new(&init_exe);
                     c.args([
                         "-D",
@@ -635,6 +802,7 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
 
 fn find_llamacpp_gguf() -> Option<PathBuf> {
     let models_dir = crate::model::models_dir("llamacpp");
+    let _ = std::fs::create_dir_all(&models_dir);
     let preferred = models_dir.join("qwen2.5-0.5b-instruct-q4_k_m.gguf");
     if preferred.is_file() {
         return Some(preferred);
@@ -648,6 +816,35 @@ fn find_llamacpp_gguf() -> Option<PathBuf> {
                     .unwrap_or(false)
             {
                 return Some(p);
+            }
+        }
+    }
+    // Auto-migrate any .gguf model downloaded into legacy binary/llamacpp/models or data/llamacpp/models.
+    for legacy in [
+        crate::model::binary_dir().join("llamacpp").join("models"),
+        crate::model::app_base_dir()
+            .join("data")
+            .join("llamacpp")
+            .join("models"),
+    ] {
+        if let Ok(entries) = std::fs::read_dir(&legacy) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file()
+                    && p.extension()
+                        .map(|e| e.eq_ignore_ascii_case("gguf"))
+                        .unwrap_or(false)
+                {
+                    if let Some(name) = p.file_name() {
+                        let dst = models_dir.join(name);
+                        if std::fs::rename(&p, &dst).is_ok()
+                            || (std::fs::copy(&p, &dst).is_ok() && std::fs::remove_file(&p).is_ok())
+                        {
+                            return Some(dst);
+                        }
+                        return Some(p);
+                    }
+                }
             }
         }
     }

@@ -169,12 +169,22 @@ impl App {
                     self.title_color = val.parse().unwrap_or(0).min(TITLE_INKS.len() - 1);
                 }
                 "models_ollama" => {
-                    if !val.is_empty() {
+                    let low = val.to_ascii_lowercase();
+                    let stale = low.ends_with("\\data\\ollama\\models")
+                        || low.ends_with("/data/ollama/models")
+                        || low.ends_with("\\.ollama\\models")
+                        || low.ends_with("/.ollama/models");
+                    if !val.is_empty() && !stale {
                         self.models_ollama = val.to_string();
                     }
                 }
                 "models_llamacpp" | "models_llmcp" => {
-                    if !val.is_empty() {
+                    let low = val.to_ascii_lowercase();
+                    let stale = low.ends_with("\\data\\llamacpp\\models")
+                        || low.ends_with("/data/llamacpp/models")
+                        || low.ends_with("\\binary\\llamacpp\\models")
+                        || low.ends_with("/binary/llamacpp/models");
+                    if !val.is_empty() && !stale {
                         self.models_llamacpp = val.to_string();
                     }
                 }

@@ -4,7 +4,6 @@
 // using official portable downloads, winget, or npm (respecting the HTTP proxy
 // configured in Settings). Never blocks the UI thread.
 
-use crate::bins;
 use crate::model::Service;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -21,12 +20,11 @@ pub const DEFAULT_LLAMACPP_MODEL_URL: &str =
     "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf";
 const DEFAULT_LLAMACPP_MODEL_BYTES: u64 = 491_400_032;
 
-/// Returns `true` if `data/llamacpp/models/` already contains a `.gguf` model.
-pub fn llamacpp_has_model(svc: &Service) -> bool {
-    let bin_dir = bins::folder(svc);
-    let Some(models_dir) = bin_dir.parent().map(|p| p.join("models")) else {
-        return false;
-    };
+/// Returns `true` if `models/llamacpp/` already contains a `.gguf` model
+/// (also auto-migrates any `.gguf` found in legacy `binary/llamacpp/models/`).
+pub fn llamacpp_has_model(_svc: &Service) -> bool {
+    let models_dir = crate::model::models_dir("llamacpp");
+    let _ = std::fs::create_dir_all(&models_dir);
     if models_dir.join(DEFAULT_LLAMACPP_MODEL_NAME).is_file() {
         return true;
     }
@@ -40,6 +38,32 @@ pub fn llamacpp_has_model(svc: &Service) -> bool {
                     .unwrap_or(false)
             {
                 return true;
+            }
+        }
+    }
+    for legacy in [
+        crate::model::binary_dir().join("llamacpp").join("models"),
+        crate::model::app_base_dir()
+            .join("data")
+            .join("llamacpp")
+            .join("models"),
+    ] {
+        if let Ok(entries) = std::fs::read_dir(&legacy) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_file()
+                    && p.extension()
+                        .and_then(|e| e.to_str())
+                        .map(|e| e.eq_ignore_ascii_case("gguf"))
+                        .unwrap_or(false)
+                {
+                    if let Some(name) = p.file_name() {
+                        let dst = models_dir.join(name);
+                        let _ = std::fs::rename(&p, &dst)
+                            .or_else(|_| std::fs::copy(&p, &dst).map(|_| ()));
+                        return dst.is_file() || p.is_file();
+                    }
+                }
             }
         }
     }
