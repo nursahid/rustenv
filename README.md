@@ -15,6 +15,12 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.16
+- **Perbaikan Startup `Elasticsearch` (`java.security`)**: Otomatis memastikan `conf/security/java.security` tersedia pada JDK (`binary/java` maupun `jdk/` bawaan Elasticsearch) sehingga error `InternalError: Error loading java.security file` terselesaikan.
+- **Perbaikan Instalasi `Hermes` (`pip`)**: `PipOrScript` kini memprioritaskan interpreter Python sistem yang memiliki `pip` (mis. `%LOCALAPPDATA%\Programs\Python\Python3*\python.exe`) dibanding Python *embeddable*, serta memindai folder `Scripts/` Python & `%USERPROFILE%\.local\bin` saat mendaftarkan `hermes.exe`.
+- **Perbaikan Startup `OpenClaw`**: Menambahkan flag `--allow-unconfigured` pada argumen `openclaw gateway --port 18789` agar langsung berjalan tanpa terhenti error *Missing config*.
+- **Perbaikan Instalasi & Startup `Flutter`**: Ekstraksi ZIP Flutter kini menyertakan `.git/`, `packages/`, `dev/`, dan `version` agar `flutter.bat --version` tidak gagal dengan error *not a clone of the GitHub project*; bila folder lama belum lengkap, otomatis fallback ke `FLUTTER_ROOT` yang lengkap atau menampilkan pesan reinstall yang jelas.
+
 ### v0.2.15
 - **Perbaikan Instalasi `DNS Server`, `FTP Server`, `MinIO (RustFS)`, `ZincSearch`, `Typesense`, `Podman`, & `Antigravity CLI`**:
   - **DNS Server**: Menambahkan sumber instalasi otomatis portabel (`AdGuardHome` Windows x64 ZIP).

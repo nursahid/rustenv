@@ -110,14 +110,25 @@ impl ProcessManager {
             let ver_arg = if s.id == "golang" { "version" } else { "--version" };
             if s.id == "ruby" {
                 ensure_ruby_sxs_runtime(&exe);
-            }
-            let mut cmd = build_base_command(&exe);
-            if s.id == "golang" {
+            } else if s.id == "java" {
                 if let Some(svc_root) = exe.parent().and_then(|d| d.parent()) {
+                    ensure_java_security_conf(svc_root);
+                }
+            }
+            // For Flutter, if `binary/flutter` is missing `.git` (from an older ZIP extract),
+            // prefer a complete Flutter SDK from `FLUTTER_ROOT` if available, else report clearly.
+            let check_exe = if s.id == "flutter" {
+                resolve_valid_flutter_exe(&exe)?
+            } else {
+                exe.clone()
+            };
+            let mut cmd = build_base_command(&check_exe);
+            if s.id == "golang" {
+                if let Some(svc_root) = check_exe.parent().and_then(|d| d.parent()) {
                     cmd.env("GOROOT", svc_root);
                 }
             } else if s.id == "dotnet" {
-                if let Some(sys_root) = ensure_dotnet_host_runtime(&exe) {
+                if let Some(sys_root) = ensure_dotnet_host_runtime(&check_exe) {
                     cmd.env("DOTNET_ROOT", sys_root);
                 }
             } else if s.id == "copilotcli" {
@@ -130,14 +141,18 @@ impl ProcessManager {
             cmd.arg(ver_arg).stdin(Stdio::null());
             #[cfg(windows)]
             cmd.creation_flags(CREATE_NO_WINDOW);
-            let out = cmd.output().map_err(|e| format_launch_error(&exe, &e))?;
+            let out = cmd.output().map_err(|e| format_launch_error(&check_exe, &e))?;
             if !out.status.success() {
                 let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-                return Err(format!(
-                    "{} check failed: {}",
-                    s.name,
-                    if err.is_empty() { "non-zero exit" } else { &err }
-                ));
+                let out_txt = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                let detail = if !err.is_empty() {
+                    err
+                } else if !out_txt.is_empty() {
+                    out_txt
+                } else {
+                    "non-zero exit".to_string()
+                };
+                return Err(format!("{} check failed: {}", s.name, detail));
             }
             let ver_line = String::from_utf8_lossy(&out.stdout)
                 .lines()
@@ -784,7 +799,12 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
             cmd.arg("server");
         }
         "openclaw" => {
-            cmd.args(["gateway", "--port", &s.port.to_string()]);
+            cmd.args([
+                "gateway",
+                "--port",
+                &s.port.to_string(),
+                "--allow-unconfigured",
+            ]);
         }
         "mysql" | "mariadb" => {
             let data_dir = crate::model::service_data_dir(&s.id);
@@ -929,12 +949,16 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
             if !svc_root.join("jdk").join("bin").join("java.exe").is_file() {
                 let rustenv_jdk = crate::model::binary_dir().join("java");
                 if rustenv_jdk.join("bin").join("java.exe").is_file() {
+                    ensure_java_security_conf(&rustenv_jdk);
                     cmd.env("ES_JAVA_HOME", &rustenv_jdk);
                 } else if let Ok(jh) = std::env::var("JAVA_HOME") {
                     if !jh.trim().is_empty() {
+                        ensure_java_security_conf(Path::new(jh.trim()));
                         cmd.env("ES_JAVA_HOME", jh.trim());
                     }
                 }
+            } else {
+                ensure_java_security_conf(&svc_root.join("jdk"));
             }
         }
         "memcached" if s.port != 0 => {
@@ -1083,6 +1107,71 @@ fn ensure_dotnet_host_runtime(exe: &Path) -> Option<PathBuf> {
         }
     }
     None
+}
+
+/// Ensure `<jdk_root>/conf/security/java.security` exists so JDK tools like
+/// Elasticsearch never crash with `InternalError: Error loading java.security file`.
+fn ensure_java_security_conf(jdk_root: &Path) {
+    let sec_file = jdk_root.join("conf").join("security").join("java.security");
+    if sec_file.is_file() {
+        return;
+    }
+    if let Some(parent) = sec_file.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let minimal_sec = "\
+security.provider.1=SUN\n\
+security.provider.2=SunRsaSign\n\
+security.provider.3=SunEC\n\
+security.provider.4=SunJSSE\n\
+security.provider.5=SunJCE\n\
+security.provider.6=SunJGSS\n\
+security.provider.7=SunSASL\n\
+security.provider.8=XMLDSig\n\
+security.provider.9=SunPCSC\n\
+security.provider.10=JdkLDAP\n\
+security.provider.11=JdkSASL\n\
+security.provider.12=SunMSCAPI\n\
+security.provider.13=SunPKCS11\n\
+securerandom.source=file:/dev/random\n\
+securerandom.strongAlgorithms=Windows-PRNG:SunMSCAPI,DRBG:SUN\n\
+login.configuration.provider=sun.security.provider.ConfigFile\n\
+policy.provider=sun.security.provider.PolicyFile\n\
+policy.url.1=file:${java.home}/conf/security/java.policy\n\
+policy.url.2=file:${user.home}/.java.policy\n\
+policy.expandProperties=true\n\
+policy.allowSystemProperty=true\n\
+keystore.type=pkcs12\n\
+keystore.type.compat=true\n\
+networkaddress.cache.ttl=30\n\
+networkaddress.cache.negative.ttl=10\n\
+jdk.certpath.disabledAlgorithms=MD2, MD5, SHA1 jdkCA & usage TLSServer, RSA keySize < 1024, DSA keySize < 1024, EC keySize < 224\n\
+jdk.tls.disabledAlgorithms=SSLv3, TLSv1, TLSv1.1, DTLSv1.0, RC4, DES, MD5withRSA, DH keySize < 1024, EC keySize < 224, 3DES_EDE_CBC, anon, NULL\n";
+    let _ = std::fs::write(&sec_file, minimal_sec);
+}
+
+/// Validate a Flutter SDK root (must contain `.git` & `packages/`); if `binary/flutter`
+/// was extracted by an older version without `.git`, fall back to `FLUTTER_ROOT` env var
+/// or return an actionable reinstall message.
+fn resolve_valid_flutter_exe(exe: &Path) -> Result<PathBuf, String> {
+    let is_complete = |p: &Path| {
+        p.parent()
+            .and_then(|d| d.parent())
+            .map(|r| r.join(".git").exists() && r.join("packages").is_dir())
+            .unwrap_or(false)
+    };
+    if is_complete(exe) {
+        return Ok(exe.to_path_buf());
+    }
+    if let Ok(fr) = std::env::var("FLUTTER_ROOT") {
+        let cand = PathBuf::from(fr.trim())
+            .join("bin")
+            .join(if cfg!(windows) { "flutter.bat" } else { "flutter" });
+        if cand.is_file() && is_complete(&cand) {
+            return Ok(cand);
+        }
+    }
+    Err("Flutter SDK di folder binary/flutter belum lengkap (tidak ada folder .git/packages). Klik Uninstall lalu Install ulang Flutter, atau arahkan Binary path ke SDK Flutter yang lengkap.".to_string())
 }
 
 fn find_llamacpp_gguf() -> Option<PathBuf> {

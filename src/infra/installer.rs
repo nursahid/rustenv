@@ -825,30 +825,63 @@ fn run_install(
         InstallSource::PipOrScript { pkg, ps1_url } => {
             let _ = tx.send(InstallEvent::Progress {
                 svc_id: svc_id.to_string(),
-                msg: format!("Installing {}…", pkg),
+                msg: format!("Installing {} via pip…", pkg),
                 pct: Some(0.35),
             });
-            // Try pip first (Python in PATH or RustEnv binary/python/bin).
+            // Collect Python interpreters (preferring system Python with pip over embeddable Python).
+            let mut py_candidates: Vec<PathBuf> = Vec::new();
+            if let Some(p) = find_on_path("python.exe").or_else(|| find_on_path("python")) {
+                py_candidates.push(p);
+            }
+            #[cfg(windows)]
+            if let Ok(local) = std::env::var("LOCALAPPDATA") {
+                let py_base = PathBuf::from(&local).join("Programs").join("Python");
+                if let Ok(entries) = std::fs::read_dir(&py_base) {
+                    for e in entries.flatten() {
+                        let cand = e.path().join("python.exe");
+                        if cand.is_file() && !py_candidates.contains(&cand) {
+                            py_candidates.push(cand);
+                        }
+                    }
+                }
+            }
             let local_py = crate::model::binary_dir()
                 .join("python")
                 .join("bin")
                 .join("python.exe");
-            let py_opt = if local_py.is_file() {
-                Some(local_py)
-            } else {
-                find_on_path("python.exe").or_else(|| find_on_path("python"))
-            };
+            if local_py.is_file() && !py_candidates.contains(&local_py) {
+                py_candidates.push(local_py);
+            }
+
             let mut installed_ok = false;
-            if let Some(py) = py_opt {
-                let mut cmd = Command::new(&py);
-                cmd.args(["-m", "pip", "install", "--upgrade", pkg]);
+            let mut pip_err = String::new();
+            for py in &py_candidates {
+                let mut check_pip = Command::new(py);
+                check_pip.args(["-m", "pip", "--version"]).stdin(Stdio::null());
+                #[cfg(windows)]
+                check_pip.creation_flags(CREATE_NO_WINDOW);
+                if !check_pip.output().map(|o| o.status.success()).unwrap_or(false) {
+                    continue;
+                }
+                let mut cmd = Command::new(py);
+                cmd.args(["-m", "pip", "install", "--upgrade", pkg])
+                    .stdin(Stdio::null());
                 if let Some(p) = proxy {
                     cmd.env("HTTP_PROXY", p).env("HTTPS_PROXY", p);
                 }
                 #[cfg(windows)]
                 cmd.creation_flags(CREATE_NO_WINDOW);
-                if cmd.output().map(|o| o.status.success()).unwrap_or(false) {
-                    installed_ok = true;
+                match cmd.output() {
+                    Ok(o) if o.status.success() => {
+                        installed_ok = true;
+                        break;
+                    }
+                    Ok(o) => {
+                        pip_err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+                    }
+                    Err(e) => {
+                        pip_err = e.to_string();
+                    }
                 }
             }
             if !installed_ok && cfg!(windows) {
@@ -865,9 +898,16 @@ fn run_install(
             }
             if let Some(found) = locate_installed_exe(exe_name)
                 .or_else(|| locate_installed_exe("hermes.cmd"))
+                .or_else(|| locate_installed_exe("hermes-agent.exe"))
             {
                 link_into_bin_dir(&found, target_bin_dir, exe_name)?;
                 Ok(dest_exe)
+            } else if !pip_err.is_empty() {
+                Err(format!(
+                    "pip install {} failed: {}",
+                    pkg,
+                    pip_err.lines().last().unwrap_or(&pip_err)
+                ))
             } else {
                 Err(format!(
                     "Could not install {} automatically. Ensure Python 3.11+ & pip are installed, then run `pip install {}`.",
@@ -1017,14 +1057,14 @@ fn install_portable_zip(
          if (-not $found) {{ throw 'Executable {exe} not found inside archive' }}; \
          Copy-Item -Path (Join-Path $found.DirectoryName '*') -Destination '{dst}' -Recurse -Force; \
          if (-not (Test-Path (Join-Path '{dst}' '{exe}')) -and (Test-Path (Join-Path '{dst}' $found.Name))) {{ Copy-Item -Path (Join-Path '{dst}' $found.Name) -Destination (Join-Path '{dst}' '{exe}') -Force }}; \
-         foreach ($sub in @('share','lib','pkg','src','conf','config','jdk','modules','htdocs','icons','error','cgi-bin','misc','releases','etc','plugins','escript')) {{ \
+         foreach ($sub in @('share','lib','pkg','src','conf','config','jdk','modules','htdocs','icons','error','cgi-bin','misc','releases','etc','plugins','escript','packages','dev','.git')) {{ \
              $pSub = Join-Path (Split-Path $found.DirectoryName -Parent) $sub; \
              if (Test-Path $pSub) {{ Copy-Item -Path $pSub -Destination '{root}' -Recurse -Force }}; \
          }}; \
          Get-ChildItem -Path (Split-Path $found.DirectoryName -Parent) -Filter 'erts-*' -Directory -ErrorAction SilentlyContinue | ForEach-Object {{ \
              Copy-Item -Path $_.FullName -Destination '{root}' -Recurse -Force \
          }}; \
-         foreach ($rf in @('VERSION','go.env')) {{ \
+         foreach ($rf in @('VERSION','version','go.env')) {{ \
              $pFile = Join-Path (Split-Path $found.DirectoryName -Parent) $rf; \
              if (Test-Path $pFile) {{ Copy-Item -Path $pFile -Destination '{root}' -Force }}; \
          }}; \
@@ -1207,9 +1247,16 @@ fn locate_installed_exe(exe_name: &str) -> Option<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
     if let Ok(profile) = std::env::var("USERPROFILE") {
         roots.push(PathBuf::from(&profile).join(".cargo").join("bin"));
+        roots.push(PathBuf::from(&profile).join(".local").join("bin"));
     }
     if let Ok(appdata) = std::env::var("APPDATA") {
         roots.push(PathBuf::from(&appdata).join("npm"));
+        let py_roam = PathBuf::from(&appdata).join("Python");
+        if let Ok(entries) = std::fs::read_dir(&py_roam) {
+            for e in entries.flatten() {
+                roots.push(e.path().join("Scripts"));
+            }
+        }
     }
     if let Ok(local) = std::env::var("LOCALAPPDATA") {
         // Check WinGet\Packages before WinGet\Links so we find the real package
@@ -1217,6 +1264,12 @@ fn locate_installed_exe(exe_name: &str) -> Option<PathBuf> {
         roots.push(PathBuf::from(&local).join("Microsoft").join("WinGet").join("Packages"));
         roots.push(PathBuf::from(&local).join("Microsoft").join("WinGet").join("Links"));
         roots.push(PathBuf::from(&local).join("Programs"));
+        let py_local = PathBuf::from(&local).join("Programs").join("Python");
+        if let Ok(entries) = std::fs::read_dir(&py_local) {
+            for e in entries.flatten() {
+                roots.push(e.path().join("Scripts"));
+            }
+        }
     }
     if let Ok(pf) = std::env::var("ProgramFiles") {
         roots.push(PathBuf::from(pf));
