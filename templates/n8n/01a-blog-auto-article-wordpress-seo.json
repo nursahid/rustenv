@@ -1,0 +1,298 @@
+{
+  "name": "01a. Auto SEO Blog Writer & WordPress Publisher",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 01a. Auto SEO Blog Writer → WordPress\n1. Isi `wp_url`, `wp_user`, `wp_app_password` di node **Config**.\n2. Secara default memakai AI lokal RustEnv (`llama.cpp` di `127.0.0.1:8080`). Bisa diganti ke OpenAI/Gemini API.\n3. Artikel + gambar unggulan otomatis dipublikasikan sebagai Draft/Publish di WordPress.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "3e9a3a66-6cb5-474b-b7cc-a0c2de063c72",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 24
+            }
+          ]
+        }
+      },
+      "id": "a50817ac-8ded-4e9a-b968-260044c5c627",
+      "name": "Jadwal Harian",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "95d29360-925c-415c-8f92-2d2ce974b9b6",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "f0cf62c6-1aad-4b31-b200-b44005e34983",
+              "name": "ai_api_key",
+              "value": "local",
+              "type": "string"
+            },
+            {
+              "id": "da900bc0-e73d-47e9-ad4a-290fbcab2eb5",
+              "name": "ai_model",
+              "value": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+              "type": "string"
+            },
+            {
+              "id": "b64c5135-18b8-4798-9b55-790eea40f88a",
+              "name": "image_api_url",
+              "value": "https://api.openai.com/v1/images/generations",
+              "type": "string"
+            },
+            {
+              "id": "1cb7a608-5296-4804-a2d5-d1db94849598",
+              "name": "image_api_key",
+              "value": "YOUR_OPENAI_API_KEY",
+              "type": "string"
+            },
+            {
+              "id": "3db6b43b-80ae-4a5b-9a73-e79ef68a305c",
+              "name": "wp_url",
+              "value": "https://nursahid.com/wp-json/wp/v2",
+              "type": "string"
+            },
+            {
+              "id": "76b590c4-25be-4876-8cf7-f55a7e36f1d6",
+              "name": "wp_basic_auth",
+              "value": "Basic BASE64_USER_APP_PASSWORD",
+              "type": "string"
+            },
+            {
+              "id": "f232230f-f9bc-4e86-a10a-847659e22948",
+              "name": "topic",
+              "value": "Tips Optimasi Website & AI untuk Bisnis UMKM 2026",
+              "type": "string"
+            },
+            {
+              "id": "af7559dc-472d-4bb8-ba8e-3ed778605e2a",
+              "name": "post_status",
+              "value": "draft",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b2f7f270-9ec0-4bd3-9439-97938aa0a708",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Kamu adalah penulis blog SEO profesional berbahasa Indonesia. Kembalikan JSON valid dengan field: title, slug, excerpt, content_html (menggunakan h2, h3, p, ul), tags (array).\" }, { role: 'user', content: 'Buatkan artikel SEO lengkap minimal 800 kata tentang: ' + $json.topic }] }) }}"
+      },
+      "id": "c1c5676a-c741-44f5-9f02-fbc62a2a0ef5",
+      "name": "AI Tulis Artikel SEO",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.choices?.[0]?.message?.content || '{}';\nlet parsed = {};\ntry { const m = raw.match(/\\{[\\s\\S]*\\}/); parsed = JSON.parse(m ? m[0] : raw); } catch { parsed = { title: $node['Config'].json.topic, content_html: '<p>' + raw + '</p>', excerpt: raw.slice(0, 160) }; }\nreturn [{ json: parsed }];"
+      },
+      "id": "fdd62797-ac9e-435e-ac02-e83f9b5a4d79",
+      "name": "Parse Artikel JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.image_api_url }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $node['Config'].json.image_api_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-image-1', prompt: 'Editorial blog cover photo for: ' + $json.title + ', clean modern design, no text', size: '1024x1024' }) }}"
+      },
+      "id": "2b16036c-0cab-4e03-a6d1-747249c050e5",
+      "name": "Generate Featured Image",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.wp_url + '/posts' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ $node['Config'].json.wp_basic_auth }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ title: $node['Parse Artikel JSON'].json.title, content: $node['Parse Artikel JSON'].json.content_html, excerpt: $node['Parse Artikel JSON'].json.excerpt, status: $node['Config'].json.post_status }) }}"
+      },
+      "id": "dcb206db-88a9-4813-9d31-599bd1312013",
+      "name": "Publish ke WordPress",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Jadwal Harian": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "AI Tulis Artikel SEO",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Tulis Artikel SEO": {
+      "main": [
+        [
+          {
+            "node": "Parse Artikel JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Artikel JSON": {
+      "main": [
+        [
+          {
+            "node": "Generate Featured Image",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Featured Image": {
+      "main": [
+        [
+          {
+            "node": "Publish ke WordPress",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "18022b18-8283-4668-81e3-627ff3dc36b7",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "blog"
+    },
+    {
+      "name": "wordpress"
+    },
+    {
+      "name": "seo"
+    },
+    {
+      "name": "ai"
+    }
+  ]
+}

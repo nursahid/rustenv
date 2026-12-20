@@ -1,0 +1,202 @@
+{
+  "name": "10b. Bot AI Penjawab Pertanyaan Telegram Group",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 10b. AI Auto-Reply Telegram Group\n1. Buat bot di `@BotFather`, matikan **Group Privacy** (`/setprivacy → Disable`), lalu tambahkan bot ke Grup Telegram Anda.\n2. Set webhook Telegram ke URL n8n Anda (`/webhook/tg-group-bot`).\n3. Bot otomatis membalas pertanyaan yang diawali `/tanya` atau diakhiri `?` memakai AI lokal RustEnv (`llama.cpp`).",
+        "width": 480,
+        "height": 240,
+        "color": 4
+      },
+      "id": "3bf4e905-a120-434c-8b47-c1c796e95d7b",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tg-group-bot",
+        "responseMode": "onReceived"
+      },
+      "id": "0e58ffc5-a757-4dd7-b1f3-8dd60886b48b",
+      "name": "Webhook Update Telegram",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e84c2701-d619-445f-89d2-b029f3db5693",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "15eb10d5-a818-4e53-acea-e17dd791739e",
+              "name": "telegram_bot_token",
+              "value": "YOUR_TG_BOT_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "458f7ebb-349a-43a8-adb9-57eb95ab00c8",
+              "name": "faq_context",
+              "value": "Grup komunitas resmi diksa.id, nursahid.com, dan bimantaracourse.web.id.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "8399c141-f8ce-4c6e-bb5f-96c77827e1c9",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $node['Webhook Update Telegram'].json.body?.message || {};\nconst chatType = msg.chat?.type || '';\nconst text = String(msg.text || '').trim();\nconst isGroup = chatType === 'group' || chatType === 'supergroup';\nconst isQuestion = text.startsWith('/tanya') || text.endsWith('?');\nif (!isGroup || !isQuestion || msg.from?.is_bot) return [];\nreturn [{ json: { chat_id: msg.chat.id, reply_to_message_id: msg.message_id, user: msg.from?.first_name || 'Teman', question: text.replace(/^\\/tanya(@\\w+)?\\s*/i, '') } }];"
+      },
+      "id": "f01c3933-ec9b-40c0-87c4-c0a7a47ec9d1",
+      "name": "Filter Pertanyaan Grup TG",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Kamu asisten grup Telegram yang cerdas, sopan, dan to-the-point berbahasa Indonesia.\" }, { role: 'user', content: 'Konteks: ' + $node['Config'].json.faq_context + '\\nPenanya: ' + $json.user + '\\nPertanyaan: ' + $json.question }] }) }}"
+      },
+      "id": "f4192ff7-4661-468d-b5cb-0500c8481eaa",
+      "name": "AI Jawab Pertanyaan TG",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $node['Config'].json.telegram_bot_token + '/sendMessage' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $node['Filter Pertanyaan Grup TG'].json.chat_id, reply_to_message_id: $node['Filter Pertanyaan Grup TG'].json.reply_to_message_id, text: $json.choices[0].message.content }) }}"
+      },
+      "id": "555ef4c3-7aec-4304-bedf-f5679009aa00",
+      "name": "Balas ke Telegram Group",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1020,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Update Telegram": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Filter Pertanyaan Grup TG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Pertanyaan Grup TG": {
+      "main": [
+        [
+          {
+            "node": "AI Jawab Pertanyaan TG",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Jawab Pertanyaan TG": {
+      "main": [
+        [
+          {
+            "node": "Balas ke Telegram Group",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "3df3924a-e58d-4f96-92b4-fb2b7c34f0f5",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "telegram"
+    },
+    {
+      "name": "group-bot"
+    },
+    {
+      "name": "ai"
+    },
+    {
+      "name": "qa"
+    }
+  ]
+}

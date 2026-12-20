@@ -1,0 +1,265 @@
+{
+  "name": "06a. Pembuat Cerita Pendek AI → Storyboard → Video Pendek Otomatis",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 06a. Cerita Pendek → Video Pendek (Reels/Shorts/TikTok)\n1. AI menulis cerita pendek 60 detik lengkap dengan 5 adegan (`scenes`).\n2. Membuat ilustrasi tiap adegan + narasi suara (TTS).\n3. Mengirim daftar aset ke API Render Video (Creatomate/Shotstack/FFmpeg).",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "71db0aae-5493-4d04-b7be-2a2767c2f171",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 24
+            }
+          ]
+        }
+      },
+      "id": "40789d12-d7ce-4d45-87c5-16f67371327a",
+      "name": "Buat 1 Cerita Pendek/Hari",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "595fe7d6-a63b-4a2c-81df-fc6816b6ab76",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "3bccda60-c02a-4b3c-9861-9f0ba0ccaffd",
+              "name": "image_api_url",
+              "value": "https://api.openai.com/v1/images/generations",
+              "type": "string"
+            },
+            {
+              "id": "7adf555b-b0a5-4fe7-ac11-f77de214c9b3",
+              "name": "tts_api_url",
+              "value": "https://api.openai.com/v1/audio/speech",
+              "type": "string"
+            },
+            {
+              "id": "e9350d97-c8f1-43af-80c0-9e6b8a2ef86f",
+              "name": "openai_key",
+              "value": "YOUR_OPENAI_API_KEY",
+              "type": "string"
+            },
+            {
+              "id": "71bc26d7-7982-47ba-bda6-256cbc294ed1",
+              "name": "genre",
+              "value": "Inspiratif & Plot Twist",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "96f55d2c-d290-4862-b32a-7bf44f74e662",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Tulis cerita pendek bahasa Indonesia berdurasi baca 45-60 detik dengan plot twist kuat. Kembalikan JSON: { title, full_narration, moral, scenes: [{ scene_no, text, image_prompt }] } (5 adegan).\" }, { role: 'user', content: 'Genre cerita: ' + $json.genre }] }) }}"
+      },
+      "id": "a2830fbe-f260-4f59-b8cd-7680d7c3e973",
+      "name": "AI Penulis Cerita Pendek",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.choices?.[0]?.message?.content || '{}';\nlet s = {};\ntry { const m = raw.match(/\\{[\\s\\S]*\\}/); s = JSON.parse(m ? m[0] : raw); } catch { s = { title: 'Cerita Hari Ini', full_narration: raw, scenes: [{ scene_no: 1, text: raw, image_prompt: 'Cinematic storytelling scene' }] }; }\nreturn (s.scenes || []).map(sc => ({ json: { title: s.title, full_narration: s.full_narration, ...sc } }));"
+      },
+      "id": "2c78f028-706c-4b5c-a48b-6645b6f87e69",
+      "name": "Pecah 5 Adegan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.image_api_url }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $node['Config'].json.openai_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-image-1', prompt: $json.image_prompt + ', cinematic vertical 9:16 illustration', size: '1024x1536' }) }}"
+      },
+      "id": "866ca683-c4fb-43eb-b479-2d785ea6cc60",
+      "name": "Generate Ilustrasi Adegan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.tts_api_url }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $node['Config'].json.openai_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-4o-mini-tts', voice: 'alloy', input: $json.text }) }}"
+      },
+      "id": "433a814d-04a8-4597-810b-8dc355b2cd23",
+      "name": "Generate Voiceover TTS",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Buat 1 Cerita Pendek/Hari": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "AI Penulis Cerita Pendek",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Penulis Cerita Pendek": {
+      "main": [
+        [
+          {
+            "node": "Pecah 5 Adegan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pecah 5 Adegan": {
+      "main": [
+        [
+          {
+            "node": "Generate Ilustrasi Adegan",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Generate Voiceover TTS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "75bbff68-f303-48a5-b151-415368178268",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "short-story"
+    },
+    {
+      "name": "video"
+    },
+    {
+      "name": "ai-storyteller"
+    }
+  ]
+}

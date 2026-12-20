@@ -14,7 +14,7 @@
 ; file, named RustEnv-Setup-<version>.exe.
 
 #define MyAppName "RustEnv"
-#define MyAppVersion "0.2.19"
+#define MyAppVersion "0.2.20"
 #define MyAppPublisher "Nur Sahid, S.P, M.Kom."
 #define MyAppExeName "rustenv.exe"
 #ifdef BundleAll
@@ -81,6 +81,7 @@ Name: "{app}\database"
 Name: "{app}\apps\rustminer\bin"
 Name: "{app}\models\ollama"
 Name: "{app}\models\llamacpp"
+Name: "{app}\n8n-templates"
 
 [Files]
 Source: "target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
@@ -105,6 +106,7 @@ Source: "binary\nginx\common\*"; DestDir: "{app}\binary\nginx\common"; Flags: ig
 Source: "apps\rustminer\bin\*"; DestDir: "{app}\apps\rustminer\bin"; Flags: ignoreversion skipifsourcedoesntexist
 #endif
 Source: "www\*"; DestDir: "{app}\www"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+Source: "templates\n8n\*"; DestDir: "{app}\n8n-templates"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; The plain-text note that sits beside the installer, kept with the installed
 ; copy too so the bin folders explain themselves.

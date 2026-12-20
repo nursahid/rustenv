@@ -1,0 +1,256 @@
+{
+  "name": "01b. RSS News Curator → Rewrite AI → Post ke Blog REST API (Laravel/Custom)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 01b. RSS News Curator → Custom Blog API\nCocok untuk website Laravel / CodeIgniter / CMS custom seperti `nursahid.com`.\n1. Ganti `rss_url` dan `blog_api_url` di node **Config**.\n2. Workflow mengambil berita terbaru, menulis ulang agar unik + SEO friendly, lalu POST ke endpoint artikel Anda.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "6f76ef02-264a-4fdd-9afe-300dab6c76e1",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 6
+            }
+          ]
+        }
+      },
+      "id": "d4b29c7c-d1eb-42f1-9ba5-ea174e7b2a76",
+      "name": "Cek RSS Tiap 6 Jam",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ebf329af-06ba-460b-a70d-8995e70cf295",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "44af21bd-91c8-4578-9a6c-c9adf0b0bb5e",
+              "name": "ai_api_key",
+              "value": "local",
+              "type": "string"
+            },
+            {
+              "id": "c4b0fbea-d2e1-43b6-a7cc-51f821f42441",
+              "name": "ai_model",
+              "value": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+              "type": "string"
+            },
+            {
+              "id": "a73cd9b4-bc49-47b1-8a77-b90b83f6934c",
+              "name": "blog_api_url",
+              "value": "https://nursahid.com/api/v1/posts",
+              "type": "string"
+            },
+            {
+              "id": "80d1b431-082c-448a-8ccc-d94197338612",
+              "name": "blog_api_token",
+              "value": "YOUR_BEARER_TOKEN",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c9842418-8bda-47db-a6d8-4820c9a20685",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "url": "https://techcrunch.com/feed/"
+      },
+      "id": "899edf1f-e066-40b6-a55b-6183b50e80e1",
+      "name": "Ambil Feed RSS",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return items.slice(0, 1);"
+      },
+      "id": "653e6743-f682-4750-9d52-97b049734407",
+      "name": "Ambil 1 Berita Terbaru",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Tulis ulang berita teknologi berikut ke bahasa Indonesia yang natural, informatif, bebas plagiarisme, dan format HTML rapi. Sertakan sumber asli di akhir.\" }, { role: 'user', content: 'Judul: ' + $json.title + '\\nRingkasan: ' + ($json.contentSnippet || $json.content || '') + '\\nLink: ' + $json.link }] }) }}"
+      },
+      "id": "7cd443ca-e1a1-406c-95c2-b3763286392f",
+      "name": "Rewrite Artikel Indonesia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        940,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.blog_api_url }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $node['Config'].json.blog_api_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ title: $node['Ambil 1 Berita Terbaru'].json.title, body: $json.choices[0].message.content, source_url: $node['Ambil 1 Berita Terbaru'].json.link, status: 'published' }) }}"
+      },
+      "id": "0fef5b2f-eebe-40d1-9e28-a857f29d4dc1",
+      "name": "POST ke Blog API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1180,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Cek RSS Tiap 6 Jam": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Ambil Feed RSS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil Feed RSS": {
+      "main": [
+        [
+          {
+            "node": "Ambil 1 Berita Terbaru",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil 1 Berita Terbaru": {
+      "main": [
+        [
+          {
+            "node": "Rewrite Artikel Indonesia",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rewrite Artikel Indonesia": {
+      "main": [
+        [
+          {
+            "node": "POST ke Blog API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "7e47b645-e833-4c89-8ca0-40f821a9449c",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "blog"
+    },
+    {
+      "name": "rss"
+    },
+    {
+      "name": "laravel"
+    },
+    {
+      "name": "rest-api"
+    }
+  ]
+}

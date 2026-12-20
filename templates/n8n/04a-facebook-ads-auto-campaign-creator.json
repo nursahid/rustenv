@@ -1,0 +1,310 @@
+{
+  "name": "04a. Auto Pasang Iklan Facebook Ads (Campaign → AdSet → Creative)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 04a. Auto Facebook Ads Launcher\nMembuat **Campaign → AdSet → Ad Creative → Ad** otomatis dengan status awal `PAUSED` agar aman ditinjau sebelum budget terpakai.\nIsi `ad_account_id` (`act_xxxx`), `fb_page_id`, dan `fb_ads_token` di node **Config**.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "2bb71dda-8cc5-4da7-ae66-652e921e0c6d",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "create-fb-ad",
+        "responseMode": "onReceived"
+      },
+      "id": "c1c104ad-112d-4c5f-88ec-03601cb82393",
+      "name": "Form Brief Iklan",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6d4601d2-2356-46b3-aecf-fb8573c1b4ad",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "51059812-34bc-4d22-b061-6e9d797be054",
+              "name": "ad_account_id",
+              "value": "act_YOUR_AD_ACCOUNT_ID",
+              "type": "string"
+            },
+            {
+              "id": "734a03f2-71a9-48f2-89ad-968da0dd6316",
+              "name": "fb_page_id",
+              "value": "YOUR_FB_PAGE_ID",
+              "type": "string"
+            },
+            {
+              "id": "a71c45b4-6ffa-4499-9a63-4ac09b014941",
+              "name": "fb_ads_token",
+              "value": "YOUR_MARKETING_API_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "24887a1d-9602-4408-b84f-989e7ab520af",
+              "name": "product",
+              "value": "={{ $json.body?.product || 'Kursus Web & AI Bimantara Course' }}",
+              "type": "string"
+            },
+            {
+              "id": "b8151b68-e2aa-4969-9a6e-bebfa1a25b81",
+              "name": "landing_url",
+              "value": "={{ $json.body?.url || 'https://bimantaracourse.web.id' }}",
+              "type": "string"
+            },
+            {
+              "id": "213405ee-07d7-43c1-be31-c33e5edefea8",
+              "name": "daily_budget_idr",
+              "value": "={{ $json.body?.daily_budget || '5000000' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c57e80a3-3f9b-4632-94c8-00810970dcbf",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Kamu spesialis Facebook Ads. Kembalikan JSON valid: { campaign_name, primary_text, headline, description, call_to_action }.\" }, { role: 'user', content: 'Buat copy iklan Facebook Ads konversi tinggi untuk produk: ' + $json.product + ' URL: ' + $json.landing_url }] }) }}"
+      },
+      "id": "0f48fe26-c0ca-4d8d-a06c-c5350b8a3969",
+      "name": "AI Ad Copywriter",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.choices?.[0]?.message?.content || '{}';\nlet d = {};\ntry { const m = raw.match(/\\{[\\s\\S]*\\}/); d = JSON.parse(m ? m[0] : raw); } catch { d = { campaign_name: 'Promo ' + $node['Config'].json.product, primary_text: raw, headline: $node['Config'].json.product, description: 'Daftar sekarang!', call_to_action: 'LEARN_MORE' }; }\nreturn [{ json: d }];"
+      },
+      "id": "d100393c-c824-4b8a-b0dd-0fa209200f92",
+      "name": "Parse Ad Copy",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v21.0/' + $node['Config'].json.ad_account_id + '/campaigns' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $json.campaign_name, objective: 'OUTCOME_TRAFFIC', status: 'PAUSED', special_ad_categories: [], access_token: $node['Config'].json.fb_ads_token }) }}"
+      },
+      "id": "11fbd9ee-76cf-42f4-b15a-07773d5623f1",
+      "name": "1. Create FB Campaign",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v21.0/' + $node['Config'].json.ad_account_id + '/adsets' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $node['Parse Ad Copy'].json.campaign_name + ' - AdSet ID', campaign_id: $json.id, daily_budget: $node['Config'].json.daily_budget_idr, billing_event: 'IMPRESSIONS', optimization_goal: 'LINK_CLICKS', targeting: { geo_locations: { countries: ['ID'] }, age_min: 18, age_max: 45 }, status: 'PAUSED', access_token: $node['Config'].json.fb_ads_token }) }}"
+      },
+      "id": "db594046-b094-417d-aabf-a31eec6db71a",
+      "name": "2. Create FB AdSet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v21.0/' + $node['Config'].json.ad_account_id + '/adcreatives' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $node['Parse Ad Copy'].json.headline, object_story_spec: { page_id: $node['Config'].json.fb_page_id, link_data: { link: $node['Config'].json.landing_url, message: $node['Parse Ad Copy'].json.primary_text, name: $node['Parse Ad Copy'].json.headline, description: $node['Parse Ad Copy'].json.description, call_to_action: { type: 'LEARN_MORE' } } }, access_token: $node['Config'].json.fb_ads_token }) }}"
+      },
+      "id": "f104e08e-edf6-49ec-9095-4eaf5dd5d71d",
+      "name": "3. Create Ad Creative",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v21.0/' + $node['Config'].json.ad_account_id + '/ads' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ name: $node['Parse Ad Copy'].json.headline + ' Ad', adset_id: $node['2. Create FB AdSet'].json.id, creative: { creative_id: $json.id }, status: 'PAUSED', access_token: $node['Config'].json.fb_ads_token }) }}"
+      },
+      "id": "026061da-0f6e-414a-8391-bc76d9e5e95b",
+      "name": "4. Create Final Ad (PAUSED)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Form Brief Iklan": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "AI Ad Copywriter",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Ad Copywriter": {
+      "main": [
+        [
+          {
+            "node": "Parse Ad Copy",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Ad Copy": {
+      "main": [
+        [
+          {
+            "node": "1. Create FB Campaign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1. Create FB Campaign": {
+      "main": [
+        [
+          {
+            "node": "2. Create FB AdSet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "2. Create FB AdSet": {
+      "main": [
+        [
+          {
+            "node": "3. Create Ad Creative",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "3. Create Ad Creative": {
+      "main": [
+        [
+          {
+            "node": "4. Create Final Ad (PAUSED)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "cf92c338-2763-4f86-9b0e-90d0df5de4a1",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "ads"
+    },
+    {
+      "name": "facebook-ads"
+    },
+    {
+      "name": "marketing"
+    }
+  ]
+}

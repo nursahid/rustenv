@@ -1,0 +1,344 @@
+{
+  "name": "05a. Analisa Pasar & Generator Flyer (diksa.id, nursahid.com, bimantaracourse.web.id)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 05a. Analisa Pasar & Auto-Flyer 3 Website Anda\nTarget otomatis:\n- **https://diksa.id**\n- **https://nursahid.com**\n- **https://bimantaracourse.web.id**\n\nWorkflow mengambil konten halaman live masing-masing website, menganalisa target pasar & USP dengan AI, lalu membuatkan **gambar flyer promosi** + mengirim hasilnya ke Telegram.",
+        "width": 460,
+        "height": 240,
+        "color": 4
+      },
+      "id": "c6e88cf3-5830-4179-95d8-31c79a21343f",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 168
+            }
+          ]
+        }
+      },
+      "id": "c285a3cc-bc72-477e-bee8-3236e751239b",
+      "name": "Analisa Mingguan",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "40e46ee7-da41-4597-89a7-ea38d4280555",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "e3ec15a8-0d08-4ca3-8670-5172adeff81c",
+              "name": "ai_api_key",
+              "value": "local",
+              "type": "string"
+            },
+            {
+              "id": "deba9988-1fc2-4270-8774-bec725c829e6",
+              "name": "image_api_url",
+              "value": "https://api.openai.com/v1/images/generations",
+              "type": "string"
+            },
+            {
+              "id": "24b531bb-8bf4-4e47-b29f-597c8e4a1bac",
+              "name": "image_api_key",
+              "value": "YOUR_OPENAI_API_KEY",
+              "type": "string"
+            },
+            {
+              "id": "06378d94-551f-440e-8788-7a5d01279699",
+              "name": "telegram_bot_token",
+              "value": "YOUR_TG_BOT_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "32931c01-9f60-4a85-a975-ad2fdc35086e",
+              "name": "telegram_chat_id",
+              "value": "YOUR_TG_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "69da2306-b513-4835-8d19-f725c2967654",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  { json: { brand: 'Diksa.id', url: 'https://diksa.id', focus: 'Layanan digital & bisnis' } },\n  { json: { brand: 'NurSahid.com', url: 'https://nursahid.com', focus: 'Personal brand, teknologi & jasa IT' } },\n  { json: { brand: 'Bimantara Course', url: 'https://bimantaracourse.web.id', focus: 'Kursus & pelatihan keterampilan' } }\n];"
+      },
+      "id": "1385ac4d-9958-4fb3-9747-2ef2cccc19f0",
+      "name": "Daftar 3 Brand Website",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.url }}",
+        "options": {}
+      },
+      "id": "f36857a0-090d-41eb-855b-7d66030bf6bd",
+      "name": "Scrape Konten Website",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const html = String($json.data || '');\nconst clean = html.replace(/<script[\\s\\S]*?<\\/script>/gi, '').replace(/<style[\\s\\S]*?<\\/style>/gi, '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim().slice(0, 2500);\nreturn [{ json: { brand: $node['Daftar 3 Brand Website'].json.brand, url: $node['Daftar 3 Brand Website'].json.url, excerpt: clean } }];"
+      },
+      "id": "a2692e5b-82d2-4545-9c64-125fa2e359e6",
+      "name": "Bersihkan Teks HTML",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Kamu analis pasar & creative director. Analisa konten website berikut lalu kembalikan JSON valid: { target_audience, pain_points, usp, promo_headline, promo_cta, flyer_image_prompt (bahasa Inggris, gaya poster promosi profesional 4:5) }.\" }, { role: 'user', content: 'Brand: ' + $json.brand + ' (' + $json.url + ')\\nKonten Website: ' + $json.excerpt }] }) }}"
+      },
+      "id": "0ef9573f-f021-4ffd-9931-6a6f6681c0d2",
+      "name": "AI Analisa Pasar & Konsep Flyer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1160,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.choices?.[0]?.message?.content || '{}';\nlet d = {};\ntry { const m = raw.match(/\\{[\\s\\S]*\\}/); d = JSON.parse(m ? m[0] : raw); } catch { d = { promo_headline: 'Promo ' + $node['Bersihkan Teks HTML'].json.brand, promo_cta: 'Kunjungi ' + $node['Bersihkan Teks HTML'].json.url, flyer_image_prompt: 'Modern promotional marketing flyer for ' + $node['Bersihkan Teks HTML'].json.brand }; }\nd.brand = $node['Bersihkan Teks HTML'].json.brand;\nd.url = $node['Bersihkan Teks HTML'].json.url;\nreturn [{ json: d }];"
+      },
+      "id": "d3b1a9a0-5391-43a7-a681-0985343d0274",
+      "name": "Parse Analisa & Prompt Flyer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1400,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.image_api_url }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $node['Config'].json.image_api_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-image-1', prompt: $json.flyer_image_prompt, size: '1024x1536' }) }}"
+      },
+      "id": "b81412c1-881f-4e2f-953f-70d46013524d",
+      "name": "Generate Gambar Flyer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1640,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $node['Config'].json.telegram_bot_token + '/sendPhoto' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $node['Config'].json.telegram_chat_id, photo: $json.data?.[0]?.url || '', caption: '📊 Analisa & Flyer ' + $node['Parse Analisa & Prompt Flyer'].json.brand + ' (' + $node['Parse Analisa & Prompt Flyer'].json.url + ')\\n\\nHeadline: ' + $node['Parse Analisa & Prompt Flyer'].json.promo_headline + '\\nCTA: ' + $node['Parse Analisa & Prompt Flyer'].json.promo_cta }) }}"
+      },
+      "id": "a1dacd9a-bce4-45f6-83e9-1713271a48fe",
+      "name": "Kirim Flyer & Analisa ke Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1880,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Analisa Mingguan": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Daftar 3 Brand Website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daftar 3 Brand Website": {
+      "main": [
+        [
+          {
+            "node": "Scrape Konten Website",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scrape Konten Website": {
+      "main": [
+        [
+          {
+            "node": "Bersihkan Teks HTML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bersihkan Teks HTML": {
+      "main": [
+        [
+          {
+            "node": "AI Analisa Pasar & Konsep Flyer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Analisa Pasar & Konsep Flyer": {
+      "main": [
+        [
+          {
+            "node": "Parse Analisa & Prompt Flyer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Analisa & Prompt Flyer": {
+      "main": [
+        [
+          {
+            "node": "Generate Gambar Flyer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Gambar Flyer": {
+      "main": [
+        [
+          {
+            "node": "Kirim Flyer & Analisa ke Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "62a479ed-1551-44d8-874e-a591f6696fe0",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "market-analysis"
+    },
+    {
+      "name": "flyer"
+    },
+    {
+      "name": "diksa.id"
+    },
+    {
+      "name": "nursahid.com"
+    },
+    {
+      "name": "bimantaracourse"
+    }
+  ]
+}

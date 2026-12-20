@@ -1,0 +1,278 @@
+{
+  "name": "04b. Facebook Ads ROAS Guard (Auto-Pause Iklan Boncos + Laporan Telegram)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 04b. Facebook Ads Guard (Anti Boncos)\nMengecek performa iklan setiap 2 jam. Jika `spend > max_spend` dan `CTR < 1%`, otomatis **PAUSE** AdSet dan kirim peringatan ke Telegram.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "cae02ab6-728f-4193-9b9f-b06a7c079073",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 2
+            }
+          ]
+        }
+      },
+      "id": "4ca3b72d-241a-4c9a-aba9-dad95542c55f",
+      "name": "Cek Performa Tiap 2 Jam",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bc689e01-e90c-42ef-beb1-65ecabc3afde",
+              "name": "ad_account_id",
+              "value": "act_YOUR_AD_ACCOUNT_ID",
+              "type": "string"
+            },
+            {
+              "id": "9574935d-6359-4181-a098-57222717c857",
+              "name": "fb_ads_token",
+              "value": "YOUR_MARKETING_API_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "c959b94c-8f63-4d13-bac3-6d95e52577e1",
+              "name": "max_spend_idr",
+              "value": "150000",
+              "type": "string"
+            },
+            {
+              "id": "1a082fbe-818b-488d-b2c6-77f64dc40b49",
+              "name": "min_ctr",
+              "value": "1.0",
+              "type": "string"
+            },
+            {
+              "id": "de7f1775-8b68-47d1-81e2-b3888e8b90f9",
+              "name": "telegram_bot_token",
+              "value": "YOUR_TG_BOT_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "07970ba1-ff22-4507-859b-52d58d59cb2a",
+              "name": "telegram_chat_id",
+              "value": "YOUR_TG_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "caaccef4-b6ed-40e0-a411-3d1acde66cb7",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://graph.facebook.com/v21.0/' + $json.ad_account_id + '/insights?level=adset&fields=adset_id,adset_name,spend,clicks,ctr,cpc&date_preset=today&access_token=' + $json.fb_ads_token }}",
+        "options": {}
+      },
+      "id": "d9a72d68-89e8-4496-a67c-790bb3f855e2",
+      "name": "Fetch FB Ads Insights",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $json.data || [];\nconst maxSpend = Number($node['Config'].json.max_spend_idr || 150000);\nconst minCtr = Number($node['Config'].json.min_ctr || 1.0);\nreturn rows.map(r => {\n  const spend = Number(r.spend || 0);\n  const ctr = Number(r.ctr || 0);\n  const boncos = spend >= maxSpend && ctr < minCtr;\n  return { json: { ...r, action: boncos ? 'PAUSE' : 'KEEP' } };\n});"
+      },
+      "id": "7a0b7ff3-07c6-4154-8f47-63b60a82482a",
+      "name": "Evaluasi ROAS & CTR",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "3b698281-d302-4041-b917-76e8251ea76b",
+              "leftValue": "={{ $json.action }}",
+              "rightValue": "PAUSE",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "2905f286-a81d-4cdf-8103-92b9a086bf5c",
+      "name": "Iklan Boncos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v21.0/' + $json.adset_id }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ status: 'PAUSED', access_token: $node['Config'].json.fb_ads_token }) }}"
+      },
+      "id": "c5811e66-4e77-4305-814c-726fbbd3997c",
+      "name": "Auto-Pause AdSet",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1220,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $node['Config'].json.telegram_bot_token + '/sendMessage' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $node['Config'].json.telegram_chat_id, text: '⚠️ AdSet DI-PAUSE (CTR rendah): ' + $node['Evaluasi ROAS & CTR'].json.adset_name + ' | Spend: ' + $node['Evaluasi ROAS & CTR'].json.spend + ' | CTR: ' + $node['Evaluasi ROAS & CTR'].json.ctr + '%' }) }}"
+      },
+      "id": "e3ef0214-d749-494d-ac0b-98c4de0f0ec2",
+      "name": "Alert Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1460,
+        -100
+      ]
+    }
+  ],
+  "connections": {
+    "Cek Performa Tiap 2 Jam": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Fetch FB Ads Insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch FB Ads Insights": {
+      "main": [
+        [
+          {
+            "node": "Evaluasi ROAS & CTR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluasi ROAS & CTR": {
+      "main": [
+        [
+          {
+            "node": "Iklan Boncos?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Iklan Boncos?": {
+      "main": [
+        [
+          {
+            "node": "Auto-Pause AdSet",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Auto-Pause AdSet": {
+      "main": [
+        [
+          {
+            "node": "Alert Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "9df750af-772a-458b-87e8-266cd93f1523",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "ads"
+    },
+    {
+      "name": "facebook-ads"
+    },
+    {
+      "name": "monitoring"
+    }
+  ]
+}

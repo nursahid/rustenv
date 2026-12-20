@@ -1,0 +1,270 @@
+{
+  "name": "03b. Topik → Script 45 Detik → Render Video 9:16 → Siap Upload Reels/Shorts/TikTok",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 03b. Auto Script → Render Video Vertikal 9:16\nMenggunakan API render video (Creatomate / Shotstack / FFmpeg lokal) untuk mengubah skrip AI menjadi video 9:16 bersubtitle, lalu mengirim ke webhook `03a`.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "f1ca4737-ff90-45ba-ae6f-f7618282b231",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 24
+            }
+          ]
+        }
+      },
+      "id": "f612df61-4eb0-4fef-9036-df6e049b1b74",
+      "name": "Jadwal Video Harian",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "59f89fee-3da4-45f4-a165-6733c49cfd9c",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "f45525d6-fa5c-4d61-bebe-dba083a610af",
+              "name": "render_api_url",
+              "value": "https://api.creatomate.com/v1/renders",
+              "type": "string"
+            },
+            {
+              "id": "e255d7c9-48b1-4d1c-ac3a-554207b3f3f4",
+              "name": "render_api_key",
+              "value": "YOUR_CREATOMATE_KEY",
+              "type": "string"
+            },
+            {
+              "id": "817360f7-c743-4fbe-bea8-2416f6ed311e",
+              "name": "template_id",
+              "value": "YOUR_9X16_TEMPLATE_ID",
+              "type": "string"
+            },
+            {
+              "id": "b18bb115-9b0f-4e01-981e-08641d0cbb1a",
+              "name": "topic",
+              "value": "3 Alasan Bisnis Harus Punya Website Profesional di 2026",
+              "type": "string"
+            },
+            {
+              "id": "78958630-4890-4211-b092-014ba3ea8f31",
+              "name": "publish_webhook",
+              "value": "http://127.0.0.1:5678/webhook/upload-short-video",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1a839d39-b195-40cb-a053-1f04ef21d310",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Buat skrip video pendek vertikal 45 detik (Hook 3 detik, 3 poin inti, CTA). Kembalikan JSON: { title, hook, narration, cta }.\" }, { role: 'user', content: 'Topik: ' + $json.topic }] }) }}"
+      },
+      "id": "aeb2eebd-4eff-45c4-9644-dea8523551da",
+      "name": "AI Buat Script Video 45s",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.choices?.[0]?.message?.content || '{}';\nlet s = {};\ntry { const m = raw.match(/\\{[\\s\\S]*\\}/); s = JSON.parse(m ? m[0] : raw); } catch { s = { title: $node['Config'].json.topic, hook: 'Tahu nggak?', narration: raw, cta: 'Cek link di bio!' }; }\nreturn [{ json: s }];"
+      },
+      "id": "f2911686-490b-4ae4-a1eb-3a8d08d8e13e",
+      "name": "Parse Script",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.render_api_url }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $node['Config'].json.render_api_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ template_id: $node['Config'].json.template_id, modifications: { Title: $json.title, Hook: $json.hook, Subtitle: $json.narration, CTA: $json.cta } }) }}"
+      },
+      "id": "56420137-d0d3-44f7-8139-472474eba077",
+      "name": "Render Video 9:16",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.publish_webhook }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ video_url: $json[0]?.url || $json.url || '', title: $node['Parse Script'].json.title }) }}"
+      },
+      "id": "f764238e-844e-496c-9694-441568bfb83d",
+      "name": "Kirim ke Publisher 03a",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1200,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Jadwal Video Harian": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "AI Buat Script Video 45s",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Buat Script Video 45s": {
+      "main": [
+        [
+          {
+            "node": "Parse Script",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Script": {
+      "main": [
+        [
+          {
+            "node": "Render Video 9:16",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Render Video 9:16": {
+      "main": [
+        [
+          {
+            "node": "Kirim ke Publisher 03a",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "db19e996-6773-4504-8887-f2d62c1dc070",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "video"
+    },
+    {
+      "name": "render"
+    },
+    {
+      "name": "reels"
+    },
+    {
+      "name": "shorts"
+    },
+    {
+      "name": "tiktok"
+    }
+  ]
+}

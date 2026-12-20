@@ -1,0 +1,170 @@
+{
+  "name": "07b. Perencana Musim Cerita Berseri (10 Episode + Outline & Cliffhanger)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 07b. Season Blueprint (10 Episode Sekaligus)\nKirim premis via Webhook `/plan-series` untuk menghasilkan struktur 10 episode lengkap (Judul, Konflik, Twist, Cliffhanger, & Prompt Thumbnail) siap diproduksi ke Blog/YouTube/TikTok.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "5ee2d4cb-d602-4f11-ada2-1dcc2c960eec",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "plan-series",
+        "responseMode": "onReceived"
+      },
+      "id": "839ef3af-81b1-43d3-a3fb-69cbacf62ee4",
+      "name": "Webhook Premis Seri",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ffef5f4f-2779-4c9e-935d-f9de3233f722",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "95fe0832-20a0-418c-958d-88a8e086ccb7",
+              "name": "premis",
+              "value": "={{ $json.body?.premis || 'Seorang santri programmer menemukan AI kuno di perpustakaan tua.' }}",
+              "type": "string"
+            },
+            {
+              "id": "5443dc27-dd01-438d-ae7c-8b867fb64247",
+              "name": "jumlah_episode",
+              "value": "10",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "5df3e6b9-4b45-4871-b5a9-71844d4ba99e",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Rancang outline cerita berseri lengkap dalam JSON: { series_title, synopsis, episodes: [{ no, title, conflict, cliffhanger, thumbnail_prompt }] }.\" }, { role: 'user', content: 'Premis: ' + $json.premis + '\\nJumlah episode: ' + $json.jumlah_episode }] }) }}"
+      },
+      "id": "5bcba1b3-e6ce-4cbe-8762-234bd25d9b64",
+      "name": "AI Rancang 10 Episode",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.choices?.[0]?.message?.content || '{}';\nlet d = {};\ntry { const m = raw.match(/\\{[\\s\\S]*\\}/); d = JSON.parse(m ? m[0] : raw); } catch { d = { raw }; }\nreturn [{ json: d }];"
+      },
+      "id": "bf24b0d9-49d0-4299-9c81-6d5a0a791706",
+      "name": "Format Daftar Episode",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Premis Seri": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "AI Rancang 10 Episode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Rancang 10 Episode": {
+      "main": [
+        [
+          {
+            "node": "Format Daftar Episode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "2856763c-73a0-4ef5-8503-7317366019fc",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "cerita-berseri"
+    },
+    {
+      "name": "planner"
+    },
+    {
+      "name": "outline"
+    }
+  ]
+}

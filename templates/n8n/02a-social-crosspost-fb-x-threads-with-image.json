@@ -1,0 +1,404 @@
+{
+  "name": "02a. Auto Post Facebook, X (Twitter), & Threads + Gambar AI",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 02a. Cross-Post Facebook + X + Threads (dengan Gambar)\n1. Isi token di node **Config**: `fb_page_id`, `fb_access_token`, `x_bearer_token`, `threads_user_id`, `threads_access_token`.\n2. Kirim topik via Webhook POST `/social-post` atau jalankan manual.\n3. AI membuat caption khusus tiap platform + 1 gambar visual lalu memposting serentak.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "b50533a1-6e5d-4e4d-97aa-bc29ec11e99a",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "social-post",
+        "responseMode": "onReceived"
+      },
+      "id": "876e634a-62e0-4c42-b5da-581877150019",
+      "name": "Trigger Konten",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "8b153756-c76e-42c9-bbdb-ae1589f99f5c",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "a5c05492-0e41-4aa2-bb02-de394d570e37",
+              "name": "ai_api_key",
+              "value": "local",
+              "type": "string"
+            },
+            {
+              "id": "b605a535-2724-45f3-8c12-e5b75091525e",
+              "name": "image_api_url",
+              "value": "https://api.openai.com/v1/images/generations",
+              "type": "string"
+            },
+            {
+              "id": "a2f7552c-328f-499a-ba45-f81268b6262a",
+              "name": "image_api_key",
+              "value": "YOUR_OPENAI_API_KEY",
+              "type": "string"
+            },
+            {
+              "id": "b5c36ef7-f2fd-49fa-9728-b9f112989775",
+              "name": "fb_page_id",
+              "value": "YOUR_FB_PAGE_ID",
+              "type": "string"
+            },
+            {
+              "id": "f7d9dd29-666b-498a-a79b-c3ff9f255e23",
+              "name": "fb_access_token",
+              "value": "YOUR_FB_PAGE_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "1aafef2b-d391-443a-809e-cd6b0862da44",
+              "name": "x_bearer_token",
+              "value": "YOUR_X_OAUTH2_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "03bad9ae-db16-49c1-9fb6-bd540c560395",
+              "name": "threads_user_id",
+              "value": "YOUR_THREADS_USER_ID",
+              "type": "string"
+            },
+            {
+              "id": "c46b9929-7f19-4615-b848-3de664d57c70",
+              "name": "threads_access_token",
+              "value": "YOUR_THREADS_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "4706d668-117f-48c0-8c0f-bcf6f9fa6887",
+              "name": "topic",
+              "value": "={{ $json.body?.topic || 'Promo Layanan Digital & Kursus IT' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "bc395ec1-3be5-4fa7-a381-0438405884ef",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Kembalikan JSON valid: { fb_caption, x_caption (maks 260 karakter), threads_caption (maks 450 karakter), image_prompt (bahasa Inggris) }.\" }, { role: 'user', content: 'Buat konten sosmed menarik untuk topik: ' + $json.topic }] }) }}"
+      },
+      "id": "792e88a7-7f1b-4a12-ac55-3f8d97389904",
+      "name": "AI Copywriter 3 Platform",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.choices?.[0]?.message?.content || '{}';\nlet d = {};\ntry { const m = raw.match(/\\{[\\s\\S]*\\}/); d = JSON.parse(m ? m[0] : raw); } catch { d = { fb_caption: raw, x_caption: raw.slice(0,250), threads_caption: raw.slice(0,450), image_prompt: 'Modern vibrant social media banner' }; }\nreturn [{ json: d }];"
+      },
+      "id": "3a0fd4b3-6252-4927-91e1-32ddf9516f08",
+      "name": "Parse Copy JSON",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.image_api_url }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $node['Config'].json.image_api_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-image-1', prompt: $json.image_prompt, size: '1024x1024' }) }}"
+      },
+      "id": "64ae6cff-7a68-4379-abec-d1482dd8ac36",
+      "name": "Generate Gambar AI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v21.0/' + $node['Config'].json.fb_page_id + '/photos' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $json.data?.[0]?.url || '', caption: $node['Parse Copy JSON'].json.fb_caption, access_token: $node['Config'].json.fb_access_token }) }}"
+      },
+      "id": "e3c39a42-af95-4498-9ea7-d11fdc4d16fb",
+      "name": "Post Facebook Page + Foto",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1240,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twitter.com/2/tweets",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $node['Config'].json.x_bearer_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $node['Parse Copy JSON'].json.x_caption + '\\n' + ($json.data?.[0]?.url || '') }) }}"
+      },
+      "id": "847b77b5-24e3-49be-a677-f01922c5bc83",
+      "name": "Post X (Twitter)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.threads.net/v1.0/' + $node['Config'].json.threads_user_id + '/threads' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ media_type: 'IMAGE', image_url: $json.data?.[0]?.url || '', text: $node['Parse Copy JSON'].json.threads_caption, access_token: $node['Config'].json.threads_access_token }) }}"
+      },
+      "id": "aa3ecdc3-9a44-4116-9ed3-c16d4636313a",
+      "name": "Threads Create Container",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1240,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.threads.net/v1.0/' + $node['Config'].json.threads_user_id + '/threads_publish' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ creation_id: $json.id, access_token: $node['Config'].json.threads_access_token }) }}"
+      },
+      "id": "5676d49e-8b4c-417b-950f-36b76d2ad0c2",
+      "name": "Threads Publish",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1480,
+        160
+      ]
+    }
+  ],
+  "connections": {
+    "Trigger Konten": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "AI Copywriter 3 Platform",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Copywriter 3 Platform": {
+      "main": [
+        [
+          {
+            "node": "Parse Copy JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Copy JSON": {
+      "main": [
+        [
+          {
+            "node": "Generate Gambar AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Gambar AI": {
+      "main": [
+        [
+          {
+            "node": "Post Facebook Page + Foto",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post X (Twitter)",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Threads Create Container",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Threads Create Container": {
+      "main": [
+        [
+          {
+            "node": "Threads Publish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "49138730-c622-41ef-8d71-c8ebd91aca10",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "social-media"
+    },
+    {
+      "name": "facebook"
+    },
+    {
+      "name": "twitter"
+    },
+    {
+      "name": "threads"
+    },
+    {
+      "name": "image"
+    }
+  ]
+}

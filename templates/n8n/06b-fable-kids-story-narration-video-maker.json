@@ -1,0 +1,164 @@
+{
+  "name": "06b. Dongeng & Cerita Edukatif Anak → Ilustrasi + Narasi Video",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 06b. Pembuat Dongeng Edukatif + Video\nKirim tema dongeng via Webhook POST `/buat-dongeng` (mis. `{\"tema\":\"Kancil dan Robot Pintar\"}`), otomatis menghasilkan naskah ramah anak + prompt ilustrasi bergaya Pixar/Storybook.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "74189b8f-37af-410b-bbee-9024691b87b5",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "buat-dongeng",
+        "responseMode": "onReceived"
+      },
+      "id": "a951567c-cf40-4d80-8d0b-4be8737df874",
+      "name": "Webhook Tema Dongeng",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "11d9b1a2-cae5-467c-a936-303390960a5b",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "bb321c8d-d744-4812-aec3-f168202b8e6e",
+              "name": "tema",
+              "value": "={{ $json.body?.tema || 'Petualangan Kancil Belajar Coding' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ca083966-8007-450f-80fc-5638d4105c40",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Tulis dongeng anak edukatif bahasa Indonesia dengan pesan moral positif. Kembalikan JSON: { judul, usia_target, narasi, pesan_moral, daftar_gambar: [prompt_inggris_gaya_storybook] }.\" }, { role: 'user', content: 'Tema dongeng: ' + $json.tema }] }) }}"
+      },
+      "id": "2242a3a6-358c-47c6-a119-aedf0ca5fd2a",
+      "name": "AI Penulis Dongeng",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.choices?.[0]?.message?.content || '{}';\nlet d = {};\ntry { const m = raw.match(/\\{[\\s\\S]*\\}/); d = JSON.parse(m ? m[0] : raw); } catch { d = { judul: $node['Config'].json.tema, narasi: raw }; }\nreturn [{ json: d }];"
+      },
+      "id": "5e87e4c1-afed-47d1-aeaa-a7a013666889",
+      "name": "Format Output Storyboard",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Tema Dongeng": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "AI Penulis Dongeng",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Penulis Dongeng": {
+      "main": [
+        [
+          {
+            "node": "Format Output Storyboard",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "c9dd036b-325b-41cc-8e73-69fec48cb284",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "short-story"
+    },
+    {
+      "name": "kids"
+    },
+    {
+      "name": "video"
+    }
+  ]
+}

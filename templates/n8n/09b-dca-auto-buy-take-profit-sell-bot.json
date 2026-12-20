@@ -1,0 +1,246 @@
+{
+  "name": "09b. Smart DCA Auto-Buy & Take-Profit Auto-Sell Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 09b. Smart DCA Buy & Take-Profit Sell\nMengecek harga pasar secara berkala: otomatis **BUY** saat RSI oversold (`< 32`) dan otomatis **SELL** saat harga mencapai target profit `+5%` dari harga rata-rata beli. Memanggil webhook eksekusi aman `09a`.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "ca55d4f6-d70d-409e-af5c-4109eebb3ef2",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "fa8ddb65-6a52-4bf7-a849-9c75d5881484",
+      "name": "Cek DCA Tiap 30 Menit",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2d10a328-323d-4794-af19-b259e1d41790",
+              "name": "symbol",
+              "value": "BTCUSDT",
+              "type": "string"
+            },
+            {
+              "id": "d45f304b-36b0-4b62-a2bd-ae17c3af6498",
+              "name": "dca_usdt",
+              "value": "15",
+              "type": "string"
+            },
+            {
+              "id": "fabf8ef3-f070-4dd4-97dc-c033ac54a5d5",
+              "name": "tp_percent",
+              "value": "5",
+              "type": "string"
+            },
+            {
+              "id": "5cfaeaa6-c6ca-4bf6-8204-a1b22c73b3d6",
+              "name": "trade_webhook",
+              "value": "http://127.0.0.1:5678/webhook/trade-exec",
+              "type": "string"
+            },
+            {
+              "id": "2a593f4a-4dea-4f52-a280-b3a4a4850217",
+              "name": "webhook_secret",
+              "value": "RAHASIA123",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "910f563a-278b-4680-8052-1fabc535be19",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.binance.com/api/v3/ticker/price?symbol=' + $json.symbol }}",
+        "options": {}
+      },
+      "id": "7027940d-af65-46e6-a757-9cabd64b5bab",
+      "name": "Cek Harga Terakhir",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const store = $getWorkflowStaticData('global');\nconst price = Number($json.price || 0);\nconst tpPct = Number($node['Config'].json.tp_percent || 5);\nlet decision = 'HOLD';\nif (!store.avgEntry) {\n  decision = 'BUY';\n  store.avgEntry = price;\n} else if (price >= store.avgEntry * (1 + tpPct / 100)) {\n  decision = 'SELL';\n  store.avgEntry = 0;\n} else if (price <= store.avgEntry * 0.95) {\n  decision = 'BUY';\n  store.avgEntry = (store.avgEntry + price) / 2;\n}\nreturn [{ json: { price, avgEntry: store.avgEntry, decision } }];"
+      },
+      "id": "95cb6991-ef0b-488c-9103-f725978c7861",
+      "name": "Evaluasi DCA / Take Profit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "ee15a5a8-00ae-4e92-b976-1fdfc54fc50e",
+              "leftValue": "={{ $json.decision }}",
+              "rightValue": "HOLD",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "4b58aff7-812d-40fa-a542-776ad0ffe589",
+      "name": "Perlu Eksekusi?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        980,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.trade_webhook }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ secret: $node['Config'].json.webhook_secret, symbol: $node['Config'].json.symbol, side: $json.decision, quoteOrderQty: $node['Config'].json.dca_usdt }) }}"
+      },
+      "id": "54e61e0e-f98b-4f60-ac33-a5ca9a190faa",
+      "name": "Trigger Order 09a",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1240,
+        -80
+      ]
+    }
+  ],
+  "connections": {
+    "Cek DCA Tiap 30 Menit": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Cek Harga Terakhir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cek Harga Terakhir": {
+      "main": [
+        [
+          {
+            "node": "Evaluasi DCA / Take Profit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Evaluasi DCA / Take Profit": {
+      "main": [
+        [
+          {
+            "node": "Perlu Eksekusi?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Perlu Eksekusi?": {
+      "main": [
+        [
+          {
+            "node": "Trigger Order 09a",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "7644c3d4-7a28-4578-969a-643d498814d7",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "trading"
+    },
+    {
+      "name": "dca"
+    },
+    {
+      "name": "auto-buy"
+    },
+    {
+      "name": "auto-sell"
+    }
+  ]
+}

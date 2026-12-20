@@ -15,6 +15,9 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.20
+- **Bundel 20 Template Workflow n8n Siap Import (`n8n-templates/`)**: Kedua versi installer (**Slim** & **WebStack Nginx+PHP+MySQL**) kini langsung menyertakan **20 template workflow n8n** (`.json` + `INDEX.md`) untuk Blog SEO/RSS, Cross-Post FB/X/Threads + Gambar, Upload Video Reels/Shorts/TikTok, Facebook Ads + ROAS Guard, Analisa Pasar & Flyer (`diksa.id`, `nursahid.com`, `bimantaracourse.web.id`), Cerita Pendek + Video, Cerita Berseri, Scanner Trend Trading, Auto Buy/Sell Trading dengan Risk Guard, serta Bot AI WhatsApp Group & Telegram Group.
+
 ### v0.2.19
 - **Perbaikan Startup `Git` (`BUG (fork bomb)`)**: Ekstraksi ZIP portabel Git kini ikut menyalin folder `mingw64/`, `cmd/`, dan `usr/` ke `binary/git/`, serta `ProcessManager` otomatis mendeteksi wrapper `git.exe` tanpa `mingw64/` dan menggunakan binary Git lengkap (`C:\Program Files\Git\mingw64\bin\git.exe`) agar tidak memicu *fork bomb*.
 

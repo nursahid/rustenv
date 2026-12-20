@@ -1,0 +1,271 @@
+{
+  "name": "02b. Kalender Konten Google Sheets → Auto Post FB, X & Threads",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 02b. Content Calendar → FB, X & Threads\nSiapkan Google Sheet dengan kolom: `date`, `caption`, `image_url`, `status` (`PENDING`/`PUBLISHED`).\nWorkflow mengecek jadwal tiap jam, memposting baris `PENDING`, lalu menandai `PUBLISHED`.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "b9201ba9-1bec-479e-9165-80effa2cbd83",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "74504852-d4ff-474e-acc2-37c9d9b730e3",
+      "name": "Cek Jadwal Tiap Jam",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2722221b-c98f-4adc-bb06-232ec0a2890e",
+              "name": "sheet_csv_url",
+              "value": "https://docs.google.com/spreadsheets/d/YOUR_SHEET_ID/export?format=csv",
+              "type": "string"
+            },
+            {
+              "id": "268f1df9-0438-496d-9326-eae532ba1919",
+              "name": "fb_page_id",
+              "value": "YOUR_FB_PAGE_ID",
+              "type": "string"
+            },
+            {
+              "id": "bd56c1d6-5b96-456f-84e4-078a71a78796",
+              "name": "fb_access_token",
+              "value": "YOUR_FB_PAGE_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "7c93a777-6188-4c59-b342-080b4ca75729",
+              "name": "x_bearer_token",
+              "value": "YOUR_X_OAUTH2_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "9d58ade8-0e27-4a6a-8f42-d9e23f4eda84",
+              "name": "threads_user_id",
+              "value": "YOUR_THREADS_USER_ID",
+              "type": "string"
+            },
+            {
+              "id": "f35d3c9d-a334-4998-88b4-6504c2776cad",
+              "name": "threads_access_token",
+              "value": "YOUR_THREADS_TOKEN",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0224bf7c-4b01-41c8-bd47-69c914d43ce0",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.sheet_csv_url }}",
+        "options": {}
+      },
+      "id": "6f276533-9c7f-4559-a299-f9e21c4bc676",
+      "name": "Ambil Kalender CSV",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const text = String($json.data || '');\nconst lines = text.split(/\\r?\\n/).filter(Boolean);\nfor (let i = 1; i < lines.length; i++) {\n  const [date, caption, image_url, status] = lines[i].split(',');\n  if ((status || '').trim().toUpperCase() === 'PENDING') {\n    return [{ json: { row: i + 1, date, caption, image_url } }];\n  }\n}\nreturn [];"
+      },
+      "id": "ff4cf127-8c95-421a-8bc2-3a12fc3504fc",
+      "name": "Pilih 1 Konten PENDING",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v21.0/' + $node['Config'].json.fb_page_id + '/photos' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ url: $json.image_url, caption: $json.caption, access_token: $node['Config'].json.fb_access_token }) }}"
+      },
+      "id": "2c84b524-d58c-41aa-976d-7bb192abfbfa",
+      "name": "Post ke Facebook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.twitter.com/2/tweets",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $node['Config'].json.x_bearer_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: $json.caption.slice(0, 260) }) }}"
+      },
+      "id": "c02af0b8-18f4-4a50-a026-257cf7a082db",
+      "name": "Post ke X",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.threads.net/v1.0/' + $node['Config'].json.threads_user_id + '/threads' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ media_type: 'IMAGE', image_url: $json.image_url, text: $json.caption, access_token: $node['Config'].json.threads_access_token }) }}"
+      },
+      "id": "d96514b3-8dc9-41b5-b416-f3955d39913a",
+      "name": "Post ke Threads",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        140
+      ]
+    }
+  ],
+  "connections": {
+    "Cek Jadwal Tiap Jam": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Ambil Kalender CSV",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ambil Kalender CSV": {
+      "main": [
+        [
+          {
+            "node": "Pilih 1 Konten PENDING",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pilih 1 Konten PENDING": {
+      "main": [
+        [
+          {
+            "node": "Post ke Facebook",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post ke X",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Post ke Threads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "d4b587fe-3fb1-4d11-a7e8-73f62d17d401",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "social-media"
+    },
+    {
+      "name": "calendar"
+    },
+    {
+      "name": "facebook"
+    },
+    {
+      "name": "twitter"
+    },
+    {
+      "name": "threads"
+    }
+  ]
+}

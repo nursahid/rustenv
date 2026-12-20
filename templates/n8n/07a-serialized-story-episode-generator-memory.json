@@ -1,0 +1,243 @@
+{
+  "name": "07a. Pembuat Cerita Berseri Otomatis (Dengan Memori Plot & Karakter)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 07a. Cerita Berseri (Episode 1, 2, 3, ...)\nMenggunakan `getWorkflowStaticData('global')` di n8n untuk menyimpan **nomor episode**, **daftar karakter**, dan **ringkasan plot sebelumnya** sehingga setiap episode baru selalu nyambung dan berakhir dengan *cliffhanger*!",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "a0f5f51e-0af4-4fe8-aa40-2612f04cf694",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 24
+            }
+          ]
+        }
+      },
+      "id": "c85c2676-d318-4aa2-a3f1-43dc61e9c414",
+      "name": "Terbitkan 1 Episode/Hari",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9177b01d-0fc1-4e08-aff3-3db9ade692ce",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "fece0f39-d0bf-4439-ae10-f2e8ecfc9dcf",
+              "name": "series_title",
+              "value": "Kode Rahasia Nusantara",
+              "type": "string"
+            },
+            {
+              "id": "6f2e19f1-e5df-4f26-9967-d4d3b3c07154",
+              "name": "genre",
+              "value": "Thriller Teknologi & Misteri",
+              "type": "string"
+            },
+            {
+              "id": "8aee8c8f-d3cc-470b-bb9c-7f8101c3cb15",
+              "name": "telegram_bot_token",
+              "value": "YOUR_TG_BOT_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "25bddc2f-2767-4721-b111-8fb00943498e",
+              "name": "telegram_channel_id",
+              "value": "@YOUR_STORY_CHANNEL",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "dceb74a5-85cd-4a37-987e-fe6935f9fc4f",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const store = $getWorkflowStaticData('global');\nif (!store.episode) {\n  store.episode = 1;\n  store.characters = 'Raka (programmer jenius), Sinta (jurnalis investigasi), Pak Darma (mentor misterius)';\n  store.summary = 'Belum ada episode sebelumnya. Mulai dengan pengenalan misteri server rahasia.';\n}\nreturn [{ json: { episode: store.episode, characters: store.characters, summary: store.summary } }];"
+      },
+      "id": "99a4fa92-7d8b-4e28-a7f7-c3e73f6430ef",
+      "name": "Muat Memori Cerita (Story Bible)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Kamu penulis novel berseri profesional. Tulis episode baru 600-900 kata berbahasa Indonesia yang menyambung ringkasan sebelumnya dan diakhiri cliffhanger. Kembalikan JSON: { episode_title, story_text, updated_summary, updated_characters }.\" }, { role: 'user', content: 'Judul Seri: ' + $node['Config'].json.series_title + '\\nEpisode ke-' + $json.episode + '\\nKarakter: ' + $json.characters + '\\nRingkasan Sebelumnya: ' + $json.summary }] }) }}"
+      },
+      "id": "a60bd98d-96f1-4693-a018-ee4e655e2cbb",
+      "name": "AI Tulis Episode Berikutnya",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const store = $getWorkflowStaticData('global');\nconst raw = $json.choices?.[0]?.message?.content || '{}';\nlet ep = {};\ntry { const m = raw.match(/\\{[\\s\\S]*\\}/); ep = JSON.parse(m ? m[0] : raw); } catch { ep = { episode_title: 'Episode ' + store.episode, story_text: raw, updated_summary: raw.slice(0, 300), updated_characters: store.characters }; }\nconst curEp = store.episode;\nstore.episode = curEp + 1;\nif (ep.updated_summary) store.summary = ep.updated_summary;\nif (ep.updated_characters) store.characters = ep.updated_characters;\nreturn [{ json: { episode_no: curEp, ...ep } }];"
+      },
+      "id": "e77cadd0-01c1-4aed-8909-d809cf1316fa",
+      "name": "Simpan Memori & Naikkan Episode",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $node['Config'].json.telegram_bot_token + '/sendMessage' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $node['Config'].json.telegram_channel_id, text: '📖 ' + $node['Config'].json.series_title + ' — Episode ' + $json.episode_no + ': ' + $json.episode_title + '\\n\\n' + $json.story_text.slice(0, 3800) }) }}"
+      },
+      "id": "62ed3b8d-c924-49b3-9c4b-f756ba3bd7ba",
+      "name": "Publish Episode ke Telegram Channel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1260,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Terbitkan 1 Episode/Hari": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Muat Memori Cerita (Story Bible)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Muat Memori Cerita (Story Bible)": {
+      "main": [
+        [
+          {
+            "node": "AI Tulis Episode Berikutnya",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Tulis Episode Berikutnya": {
+      "main": [
+        [
+          {
+            "node": "Simpan Memori & Naikkan Episode",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Simpan Memori & Naikkan Episode": {
+      "main": [
+        [
+          {
+            "node": "Publish Episode ke Telegram Channel",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "be04dcdd-deae-44ea-99f1-a5eacd257fe7",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "cerita-berseri"
+    },
+    {
+      "name": "novel"
+    },
+    {
+      "name": "ai"
+    },
+    {
+      "name": "telegram"
+    }
+  ]
+}

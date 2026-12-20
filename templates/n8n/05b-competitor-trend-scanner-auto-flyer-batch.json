@@ -1,0 +1,176 @@
+{
+  "name": "05b. Scanner Tren Kompetitor → Flyer HTML-to-PNG (diksa.id, nursahid.com, bimantaracourse)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 05b. Scanner Tren Pasar → Flyer HTML/CSS Siap Cetak\nMenghasilkan **desain flyer HTML/CSS** (tanpa biaya API gambar berbayar!) lengkap dengan logo/URL `diksa.id`, `nursahid.com`, `bimantaracourse.web.id` yang dapat dirender ke PNG via HCTI/Playwright/Browser.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "4d7b4ae3-78cc-495d-a165-88fb4684c539",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "generate-brand-flyer",
+        "responseMode": "onReceived"
+      },
+      "id": "662efdb6-a9c8-40d9-b33a-5c95788ffe34",
+      "name": "Trigger Kampanye Flyer",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b1e3430e-bc5e-4424-8901-b6af7d001d21",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "6a226d9e-daf9-4d04-9cca-fcd267c85106",
+              "name": "brand_url",
+              "value": "={{ $json.body?.url || 'https://bimantaracourse.web.id' }}",
+              "type": "string"
+            },
+            {
+              "id": "72ca22a8-202d-43d6-a03b-1f35a96f6c61",
+              "name": "promo_offer",
+              "value": "={{ $json.body?.offer || 'Diskon 30% Pendaftaran Batch Baru' }}",
+              "type": "string"
+            },
+            {
+              "id": "3f3aa86c-0509-47ac-b200-596788592ace",
+              "name": "whatsapp_cta",
+              "value": "={{ $json.body?.wa || 'wa.me/6281234567890' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "f04faad0-861c-4bad-aa8c-167f31cc2c76",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Buat analisa pasar singkat (3 poin) dan copy flyer (judul, subjudul, 3 keunggulan, CTA) dalam JSON: { market_insight, title, subtitle, bullets, cta }.\" }, { role: 'user', content: 'Website: ' + $json.brand_url + '\\nPenawaran: ' + $json.promo_offer }] }) }}"
+      },
+      "id": "cfc40557-a98c-4c6e-b18c-bac58f1f77e8",
+      "name": "AI Strategi & Copy Flyer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $json.choices?.[0]?.message?.content || '{}';\nlet d = {};\ntry { const m = raw.match(/\\{[\\s\\S]*\\}/); d = JSON.parse(m ? m[0] : raw); } catch { d = { title: $node['Config'].json.promo_offer, subtitle: $node['Config'].json.brand_url, bullets: ['Profesional','Terpercaya','Harga Terjangkau'], cta: 'Daftar Sekarang' }; }\nconst html = `<div style=\"width:1080px;height:1350px;background:linear-gradient(135deg,#0f172a,#1e3a8a);color:#fff;font-family:sans-serif;padding:72px;box-sizing:border-box;\"><h1 style=\"font-size:64px;\">${d.title}</h1><p style=\"font-size:32px;color:#93c5fd;\">${d.subtitle}</p><ul style=\"font-size:30px;line-height:1.8;\">${(d.bullets||[]).map(b=>`<li>✅ ${b}</li>`).join('')}</ul><div style=\"margin-top:60px;padding:28px;background:#22c55e;border-radius:16px;font-size:34px;font-weight:bold;text-align:center;\">${d.cta} • ${$node['Config'].json.brand_url}</div></div>`;\nreturn [{ json: { ...d, flyer_html: html } }];"
+      },
+      "id": "ea8cc1a4-414e-40ab-830f-4c31c71097b2",
+      "name": "Render HTML Flyer 1080x1350",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Trigger Kampanye Flyer": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "AI Strategi & Copy Flyer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Strategi & Copy Flyer": {
+      "main": [
+        [
+          {
+            "node": "Render HTML Flyer 1080x1350",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "9d08c0b2-470e-4bb4-a52e-2e02d54f1e32",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "market-analysis"
+    },
+    {
+      "name": "flyer"
+    },
+    {
+      "name": "html-poster"
+    }
+  ]
+}

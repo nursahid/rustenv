@@ -1,0 +1,240 @@
+{
+  "name": "08a. Trading Trend Scanner (EMA20/EMA50 + RSI14 Breakout → Alert Telegram)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 08a. Scanner Trend Trading Real-Time\nMengambil data candle OHLCV publik Binance (tanpa API key!), menghitung **EMA20, EMA50, dan RSI14** di JavaScript, lalu memberi sinyal **UPTREND / DOWNTREND / SIDEWAYS** ke Telegram.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "72d542b6-70b8-408e-ae07-e94a492d2e41",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 15
+            }
+          ]
+        }
+      },
+      "id": "fff31d01-2e07-4d72-96ac-a09b51217e6d",
+      "name": "Scan Tiap 15 Menit",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "37a9ba23-c742-4f7b-9720-92f06247afcb",
+              "name": "symbol",
+              "value": "BTCUSDT",
+              "type": "string"
+            },
+            {
+              "id": "f6b7b3ee-dff5-4c57-b2d7-4eb84c904c97",
+              "name": "interval",
+              "value": "1h",
+              "type": "string"
+            },
+            {
+              "id": "6afc7d65-bd00-438a-8a58-9720c3720f6a",
+              "name": "telegram_bot_token",
+              "value": "YOUR_TG_BOT_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "3d92ff70-671c-4169-91a3-436794d57634",
+              "name": "telegram_chat_id",
+              "value": "YOUR_TG_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c159bcd8-8d53-4123-b707-966a389e0e35",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://api.binance.com/api/v3/klines?symbol=' + $json.symbol + '&interval=' + $json.interval + '&limit=100' }}",
+        "options": {}
+      },
+      "id": "28bd00b5-0621-454b-9fff-e19d5e0b3d1c",
+      "name": "Fetch OHLCV Binance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const candles = Array.isArray($json) ? $json : ($json.data || []);\nconst closes = candles.map(c => Number(c[4]));\nif (closes.length < 55) return [{ json: { error: 'Not enough candles' } }];\nfunction ema(arr, period) {\n  const k = 2 / (period + 1);\n  let e = arr.slice(0, period).reduce((a, b) => a + b, 0) / period;\n  for (let i = period; i < arr.length; i++) e = arr[i] * k + e * (1 - k);\n  return e;\n}\nlet gains = 0, losses = 0;\nfor (let i = closes.length - 14; i < closes.length; i++) {\n  const diff = closes[i] - closes[i - 1];\n  if (diff >= 0) gains += diff; else losses -= diff;\n}\nconst rsi = losses === 0 ? 100 : 100 - (100 / (1 + (gains / 14) / (losses / 14)));\nconst price = closes[closes.length - 1];\nconst ema20 = ema(closes, 20);\nconst ema50 = ema(closes, 50);\nconst trend = ema20 > ema50 && rsi > 52 ? 'BULLISH_TREND' : (ema20 < ema50 && rsi < 48 ? 'BEARISH_TREND' : 'SIDEWAYS');\nreturn [{ json: { symbol: $node['Config'].json.symbol, interval: $node['Config'].json.interval, price, ema20: +ema20.toFixed(2), ema50: +ema50.toFixed(2), rsi: +rsi.toFixed(2), trend } }];"
+      },
+      "id": "e82e6272-b3a7-4d8a-a802-58f97e53076d",
+      "name": "Hitung EMA20, EMA50 & RSI14",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        740,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "7a7277c5-559d-4236-a31b-bd54bdd2b857",
+              "leftValue": "={{ $json.trend }}",
+              "rightValue": "SIDEWAYS",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "1e3f6986-dc17-4574-b57c-184fffd06b14",
+      "name": "Ada Trend Kuat?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1000,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $node['Config'].json.telegram_bot_token + '/sendMessage' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $node['Config'].json.telegram_chat_id, text: '📈 TREND ALERT ' + $json.symbol + ' (' + $json.interval + ')\\nStatus: ' + $json.trend + '\\nHarga: ' + $json.price + '\\nEMA20: ' + $json.ema20 + ' | EMA50: ' + $json.ema50 + '\\nRSI14: ' + $json.rsi }) }}"
+      },
+      "id": "d3b1a00d-248c-4020-9938-57109d7a4ea3",
+      "name": "Kirim Sinyal Trend ke Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1260,
+        -80
+      ]
+    }
+  ],
+  "connections": {
+    "Scan Tiap 15 Menit": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Fetch OHLCV Binance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch OHLCV Binance": {
+      "main": [
+        [
+          {
+            "node": "Hitung EMA20, EMA50 & RSI14",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hitung EMA20, EMA50 & RSI14": {
+      "main": [
+        [
+          {
+            "node": "Ada Trend Kuat?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ada Trend Kuat?": {
+      "main": [
+        [
+          {
+            "node": "Kirim Sinyal Trend ke Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "68c9ad4a-7d0d-4ddf-9a0f-dcb9c58de006",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "trading"
+    },
+    {
+      "name": "trend"
+    },
+    {
+      "name": "indicators"
+    },
+    {
+      "name": "crypto"
+    }
+  ]
+}

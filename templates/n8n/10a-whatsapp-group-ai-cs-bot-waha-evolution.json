@@ -1,0 +1,227 @@
+{
+  "name": "10a. Bot AI Penjawab Pertanyaan WhatsApp Group (WAHA / Evolution API)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 10a. AI Auto-Reply WhatsApp Group\nKompatibel dengan **WAHA** (`http://127.0.0.1:3000/api/sendText`) atau **Evolution API**.\n- Hanya membalas pesan grup yang menyebut `@bot` atau diawali `!tanya` / `?` agar tidak spam.\n- Sudah dibekali konteks FAQ untuk `diksa.id`, `nursahid.com`, dan `bimantaracourse.web.id` serta memakai AI lokal RustEnv (`127.0.0.1:8080`).",
+        "width": 480,
+        "height": 240,
+        "color": 4
+      },
+      "id": "03328ebe-4f8a-4e6d-8748-51ecda841aca",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wa-group-bot",
+        "responseMode": "onReceived"
+      },
+      "id": "e162ad39-2fca-4458-a8fd-c2cede487e85",
+      "name": "Webhook Pesan WA Masuk",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "96e0f7d0-2b69-4a17-9b24-d93d90098002",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "52652b9a-48d7-43fa-ad40-42370c6f0c94",
+              "name": "waha_send_url",
+              "value": "http://127.0.0.1:3000/api/sendText",
+              "type": "string"
+            },
+            {
+              "id": "0f48bdf3-73d5-49cc-987b-2fb17f983e1b",
+              "name": "waha_api_key",
+              "value": "YOUR_WAHA_API_KEY",
+              "type": "string"
+            },
+            {
+              "id": "88e69156-68dd-4870-992a-bd3844a3da1c",
+              "name": "waha_session",
+              "value": "default",
+              "type": "string"
+            },
+            {
+              "id": "b25a7885-3a0a-4438-9d07-c866f1db8775",
+              "name": "faq_context",
+              "value": "Website resmi kami: diksa.id (solusi digital), nursahid.com (jasa IT & web), bimantaracourse.web.id (kursus & pelatihan). Jawab ramah, singkat, dan jelas.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2bd93367-af5c-492e-9f44-445a4de1a3b6",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const payload = $node['Webhook Pesan WA Masuk'].json.body?.payload || $node['Webhook Pesan WA Masuk'].json.body || {};\nconst chatId = payload.from || payload.chatId || '';\nconst text = String(payload.body || payload.text || '').trim();\nconst isGroup = chatId.endsWith('@g.us');\nconst isTriggered = text.toLowerCase().startsWith('!tanya') || text.includes('@bot') || text.endsWith('?');\nif (!isGroup || !isTriggered || payload.fromMe) return [];\nreturn [{ json: { chatId, messageId: payload.id || '', question: text.replace(/^!tanya\\s*/i, '') } }];"
+      },
+      "id": "727d2cd8-34f4-4c74-afac-3edf2707017d",
+      "name": "Filter Pertanyaan Grup WA",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Kamu asisten grup WhatsApp yang ramah, ringkas, dan membantu dalam bahasa Indonesia. Gunakan informasi FAQ yang tersedia.\" }, { role: 'user', content: 'Konteks FAQ: ' + $node['Config'].json.faq_context + '\\nPertanyaan anggota grup: ' + $json.question }] }) }}"
+      },
+      "id": "f19cecbd-7504-431c-a865-d4deb44affa3",
+      "name": "AI Jawab Pertanyaan WA",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        760,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.waha_send_url }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Api-Key",
+              "value": "={{ $node['Config'].json.waha_api_key }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ session: $node['Config'].json.waha_session, chatId: $node['Filter Pertanyaan Grup WA'].json.chatId, reply_to: $node['Filter Pertanyaan Grup WA'].json.messageId, text: $json.choices[0].message.content }) }}"
+      },
+      "id": "2d6650fd-96a0-4a4b-b83f-19815d970894",
+      "name": "Balas ke WhatsApp Group",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1020,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Pesan WA Masuk": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Filter Pertanyaan Grup WA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Pertanyaan Grup WA": {
+      "main": [
+        [
+          {
+            "node": "AI Jawab Pertanyaan WA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Jawab Pertanyaan WA": {
+      "main": [
+        [
+          {
+            "node": "Balas ke WhatsApp Group",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "406ba675-4909-49e2-8409-d006d2a8132f",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "whatsapp"
+    },
+    {
+      "name": "group-bot"
+    },
+    {
+      "name": "ai"
+    },
+    {
+      "name": "cs"
+    }
+  ]
+}

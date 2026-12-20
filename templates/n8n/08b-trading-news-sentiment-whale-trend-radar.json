@@ -1,0 +1,209 @@
+{
+  "name": "08b. Radar Sentimen Berita Trading & Fear/Greed Index + AI Summary",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 08b. Radar Sentimen Pasar & Fear/Greed\nMenggabungkan **Crypto Fear & Greed Index** + berita pasar terbaru, lalu dianalisa AI lokal RustEnv menjadi ringkasan bias harian (Bullish / Bearish / Netral).",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "7ae8cbd2-7d9d-4d2d-8b0b-bb960ca143c7",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 4
+            }
+          ]
+        }
+      },
+      "id": "7aa16f3e-4d27-45c8-9162-d2077281cab3",
+      "name": "Scan Sentimen Tiap 4 Jam",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "17373a6a-e290-43eb-8430-ef48b0af882a",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "7a062d38-e30b-4b62-b6e7-7bee860789c7",
+              "name": "telegram_bot_token",
+              "value": "YOUR_TG_BOT_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "6d92c932-aa88-4c48-a4f5-2e0de4a6566b",
+              "name": "telegram_chat_id",
+              "value": "YOUR_TG_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "59c8161d-a498-4ba7-8049-b0fe78e342fc",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.alternative.me/fng/?limit=1",
+        "options": {}
+      },
+      "id": "928bf5df-48a2-418b-a6be-02328d871ce8",
+      "name": "Fetch Fear & Greed Index",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Kamu analis makro & trading. Berikan ringkasan sentimen singkat bahasa Indonesia (maks 5 baris) dan rekomendasi kehati-hatian manajemen risiko.\" }, { role: 'user', content: 'Fear & Greed Index hari ini: ' + JSON.stringify($json.data?.[0] || $json) }] }) }}"
+      },
+      "id": "9347dc6f-7a22-4a16-a1fe-dff0c82aade4",
+      "name": "AI Analisa Sentimen Pasar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        740,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $node['Config'].json.telegram_bot_token + '/sendMessage' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $node['Config'].json.telegram_chat_id, text: '🧭 RADAR SENTIMEN TRADING\\n\\n' + $json.choices[0].message.content }) }}"
+      },
+      "id": "799f0400-caa9-495a-838c-2f3bdd0ddb23",
+      "name": "Broadcast ke Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1000,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Scan Sentimen Tiap 4 Jam": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Fetch Fear & Greed Index",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Fear & Greed Index": {
+      "main": [
+        [
+          {
+            "node": "AI Analisa Sentimen Pasar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Analisa Sentimen Pasar": {
+      "main": [
+        [
+          {
+            "node": "Broadcast ke Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "564cce0e-0cd4-4a2d-a095-bd620c698aba",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "trading"
+    },
+    {
+      "name": "sentiment"
+    },
+    {
+      "name": "news"
+    },
+    {
+      "name": "ai"
+    }
+  ]
+}

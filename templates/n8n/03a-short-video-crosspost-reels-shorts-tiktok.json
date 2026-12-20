@@ -1,0 +1,303 @@
+{
+  "name": "03a. Auto Upload Video ke Facebook Reels, YouTube Shorts, & TikTok",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 03a. Multi-Platform Short Video Uploader\nKirim POST ke `/upload-short-video` dengan body:\n`{ \"video_url\": \"https://.../video.mp4\", \"title\": \"Judul\", \"topic\": \"Ringkasan\" }`\nAI otomatis menyusun caption + hashtag lalu upload paralel ke **FB Reels**, **YouTube Shorts**, dan **TikTok**.",
+        "width": 420,
+        "height": 220,
+        "color": 4
+      },
+      "id": "337a6643-8b3c-49cf-a372-1e77444d273b",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -240
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "upload-short-video",
+        "responseMode": "onReceived"
+      },
+      "id": "d84adfde-d457-49da-9c0b-8d930cbb2cbe",
+      "name": "Webhook Video Masuk",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c5d7139b-24ac-40e6-944d-36298d9376a1",
+              "name": "ai_endpoint",
+              "value": "http://127.0.0.1:8080/v1/chat/completions",
+              "type": "string"
+            },
+            {
+              "id": "db6726df-e9bc-4d2f-99c7-49db2052ef2e",
+              "name": "fb_page_id",
+              "value": "YOUR_FB_PAGE_ID",
+              "type": "string"
+            },
+            {
+              "id": "b85647dc-89cd-4f4a-adf3-76924994f9b6",
+              "name": "fb_access_token",
+              "value": "YOUR_FB_PAGE_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "230eef8e-64f8-4c4a-8e47-17bc5b0be381",
+              "name": "yt_access_token",
+              "value": "YOUR_YOUTUBE_OAUTH_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "4377838e-2109-4f70-8080-e8ef160ac37b",
+              "name": "tiktok_access_token",
+              "value": "YOUR_TIKTOK_ACCESS_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "76f5d782-3296-45a4-8719-41e9cba6fa41",
+              "name": "video_url",
+              "value": "={{ $json.body?.video_url || 'https://example.com/sample-9x16.mp4' }}",
+              "type": "string"
+            },
+            {
+              "id": "20d294d7-0480-4c07-b367-a8006bb30125",
+              "name": "title",
+              "value": "={{ $json.body?.title || 'Tips Cepat Hari Ini' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ae054e11-6881-4197-a883-3ce87731e6dc",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $node['Config'].json.ai_endpoint || 'http://127.0.0.1:8080/v1/chat/completions' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + ($node['Config'].json.ai_api_key || 'local') }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Buatkan caption singkat viral bahasa Indonesia + 5 hashtag relevan (#Shorts #Reels #TikTok). Kembalikan teks siap pakai.\" }, { role: 'user', content: 'Judul video: ' + $json.title }] }) }}"
+      },
+      "id": "66606965-bcf1-4aa0-bf9a-19355b4995bb",
+      "name": "AI Caption & Hashtags",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v21.0/' + $node['Config'].json.fb_page_id + '/video_reels' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ upload_phase: 'start', access_token: $node['Config'].json.fb_access_token }) }}"
+      },
+      "id": "d2af6d63-f684-43a2-b18f-5c8c477d633e",
+      "name": "FB Reels Init Upload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://graph.facebook.com/v21.0/' + $node['Config'].json.fb_page_id + '/video_reels' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ upload_phase: 'finish', video_id: $json.video_id, video_state: 'PUBLISHED', description: $node['AI Caption & Hashtags'].json.choices[0].message.content, access_token: $node['Config'].json.fb_access_token }) }}"
+      },
+      "id": "5673f23b-3a5e-4862-8289-cfed8ae0f3be",
+      "name": "FB Reels Finish & Publish",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1040,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://www.googleapis.com/upload/youtube/v3/videos?part=snippet,status&uploadType=resumable",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $node['Config'].json.yt_access_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ snippet: { title: $node['Config'].json.title + ' #Shorts', description: $node['AI Caption & Hashtags'].json.choices[0].message.content, categoryId: '22' }, status: { privacyStatus: 'public', selfDeclaredMadeForKids: false } }) }}"
+      },
+      "id": "4ac886dd-c00d-4bf5-a5d9-9cee476900ce",
+      "name": "YouTube Shorts Upload",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://open.tiktokapis.com/v2/post/publish/video/init/",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "={{ 'Bearer ' + $node['Config'].json.tiktok_access_token }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ post_info: { title: $node['AI Caption & Hashtags'].json.choices[0].message.content.slice(0,150), privacy_level: 'PUBLIC_TO_EVERYONE' }, source_info: { source: 'PULL_FROM_URL', video_url: $node['Config'].json.video_url } }) }}"
+      },
+      "id": "de5f12b1-93fc-4428-aee6-f13e687b70a0",
+      "name": "TikTok Direct Post (Pull URL)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        180
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Video Masuk": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "AI Caption & Hashtags",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Caption & Hashtags": {
+      "main": [
+        [
+          {
+            "node": "FB Reels Init Upload",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "YouTube Shorts Upload",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "TikTok Direct Post (Pull URL)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FB Reels Init Upload": {
+      "main": [
+        [
+          {
+            "node": "FB Reels Finish & Publish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "5c713f17-5d25-47d3-a8cb-3c9d5218923a",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "video"
+    },
+    {
+      "name": "reels"
+    },
+    {
+      "name": "youtube-shorts"
+    },
+    {
+      "name": "tiktok"
+    }
+  ]
+}

@@ -1,0 +1,219 @@
+{
+  "name": "09a. Auto Buy/Sell Trading (TradingView Webhook → Risk Guard → Binance API)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 09a. Auto Buy & Sell dengan Risk Guard\n⚠️ **PENTING**: Uji dulu di **Binance Testnet** (`https://testnet.binance.vision`) sebelum memakai akun real!\nKirim Webhook POST `/trade-exec`:\n`{ \"secret\": \"RAHASIA123\", \"symbol\": \"BTCUSDT\", \"side\": \"BUY\", \"quoteOrderQty\": \"20\" }`\nDilengkapi verifikasi token, batas nominal maksimal (`max_usdt`), dan tanda tangan HMAC-SHA256 otomatis.",
+        "width": 480,
+        "height": 240,
+        "color": 4
+      },
+      "id": "342336b7-711d-4c88-9b09-82edfb59ddde",
+      "name": "Panduan Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "trade-exec",
+        "responseMode": "onReceived"
+      },
+      "id": "4e66f56c-cce8-4cbf-8900-8aee6c44bcb0",
+      "name": "Webhook Sinyal TradingView",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "58a3c9f0-2ed0-48de-ab21-b08a5199516d",
+              "name": "webhook_secret",
+              "value": "RAHASIA123",
+              "type": "string"
+            },
+            {
+              "id": "c05a38d2-f07b-405a-9a99-6dc58270bba5",
+              "name": "exchange_base_url",
+              "value": "https://testnet.binance.vision",
+              "type": "string"
+            },
+            {
+              "id": "f702e778-fc6b-4727-94d8-fde8c37a036e",
+              "name": "api_key",
+              "value": "YOUR_BINANCE_API_KEY",
+              "type": "string"
+            },
+            {
+              "id": "ae2c793f-701b-4f74-ab5e-24397cc3fe5d",
+              "name": "api_secret",
+              "value": "YOUR_BINANCE_API_SECRET",
+              "type": "string"
+            },
+            {
+              "id": "ce8b1035-b537-4dd3-bd38-6c2fbb28b102",
+              "name": "max_order_usdt",
+              "value": "50",
+              "type": "string"
+            },
+            {
+              "id": "5cf9b46a-7a52-40f6-9fad-d586c6457db7",
+              "name": "telegram_bot_token",
+              "value": "YOUR_TG_BOT_TOKEN",
+              "type": "string"
+            },
+            {
+              "id": "761fe185-91bf-472f-82d8-730d35bb4ee4",
+              "name": "telegram_chat_id",
+              "value": "YOUR_TG_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "811764fe-c30d-4e01-bed6-8ea322029cab",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\nconst body = $node['Webhook Sinyal TradingView'].json.body || {};\nconst cfg = $node['Config'].json;\nif (body.secret !== cfg.webhook_secret) throw new Error('Invalid webhook secret');\nconst side = String(body.side || '').toUpperCase();\nif (side !== 'BUY' && side !== 'SELL') throw new Error('Side must be BUY or SELL');\nconst qty = Math.min(Number(body.quoteOrderQty || 10), Number(cfg.max_order_usdt || 50));\nconst symbol = String(body.symbol || 'BTCUSDT').toUpperCase();\nconst ts = Date.now();\nconst query = `symbol=${symbol}&side=${side}&type=MARKET&quoteOrderQty=${qty}&timestamp=${ts}`;\nconst sig = crypto.createHmac('sha256', cfg.api_secret).update(query).digest('hex');\nreturn [{ json: { symbol, side, qty, signed_url: `${cfg.exchange_base_url}/api/v3/order?${query}&signature=${sig}` } }];"
+      },
+      "id": "383fe692-d28d-48a5-bda1-c93d5f539230",
+      "name": "Risk Guard & HMAC-SHA256 Sign",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        500,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.signed_url }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-MBX-APIKEY",
+              "value": "={{ $node['Config'].json.api_key }}"
+            }
+          ]
+        }
+      },
+      "id": "e1015cc6-4ee4-4bd1-bb83-a06c0ebc0d12",
+      "name": "Eksekusi Order BUY/SELL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        780,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ 'https://api.telegram.org/bot' + $node['Config'].json.telegram_bot_token + '/sendMessage' }}",
+        "options": {},
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: $node['Config'].json.telegram_chat_id, text: '✅ ORDER EXECUTED: ' + $node['Risk Guard & HMAC-SHA256 Sign'].json.side + ' ' + $node['Risk Guard & HMAC-SHA256 Sign'].json.symbol + ' (' + $node['Risk Guard & HMAC-SHA256 Sign'].json.qty + ' USDT)\\nOrder ID: ' + ($json.orderId || 'ok') }) }}"
+      },
+      "id": "7578828c-36ce-4553-b4c9-0399d03f083f",
+      "name": "Notifikasi Eksekusi Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1040,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook Sinyal TradingView": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Risk Guard & HMAC-SHA256 Sign",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Risk Guard & HMAC-SHA256 Sign": {
+      "main": [
+        [
+          {
+            "node": "Eksekusi Order BUY/SELL",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Eksekusi Order BUY/SELL": {
+      "main": [
+        [
+          {
+            "node": "Notifikasi Eksekusi Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "f6b0f56a-5aff-479d-8de0-e8c129f2583b",
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "rustenv-n8n"
+  },
+  "tags": [
+    {
+      "name": "trading"
+    },
+    {
+      "name": "buy-sell"
+    },
+    {
+      "name": "binance"
+    },
+    {
+      "name": "webhook"
+    }
+  ]
+}
