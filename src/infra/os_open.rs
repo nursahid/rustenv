@@ -16,6 +16,33 @@ pub fn open_folder(dir: &Path) -> Result<(), String> {
     status.map(|_| ()).map_err(|e| e.to_string())
 }
 
+/// Open an http/https URL in a dedicated frameless app window (Edge/Chrome `--app=`)
+/// on Windows so local web GUIs like n8n behave like native desktop apps, falling back
+/// to the default browser when unavailable.
+pub fn open_app_window(url: &str) -> Result<(), String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("only http:// and https:// URLs can be opened".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        let app_arg = format!("--app={}", url);
+        let candidates = [
+            r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+            r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+            r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        ];
+        for browser in candidates {
+            if Path::new(browser).is_file()
+                && Command::new(browser).arg(&app_arg).spawn().is_ok()
+            {
+                return Ok(());
+            }
+        }
+    }
+    open_in_browser(url)
+}
+
 /// Open an http/https URL in the default browser without cmd.exe metacharacter parsing.
 pub fn open_in_browser(url: &str) -> Result<(), String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {

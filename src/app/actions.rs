@@ -449,7 +449,13 @@ impl App {
             self.toast(&format!("Nothing listening on port {} yet", port));
             return;
         }
-        match os_open::open_in_browser(&url) {
+        let is_n8n = s.id == "n8n";
+        let open_res = if is_n8n {
+            os_open::open_app_window(&url)
+        } else {
+            os_open::open_in_browser(&url)
+        };
+        match open_res {
             Ok(()) => {
                 self.add_app_log(
                     LogLevel::Info,
@@ -573,6 +579,55 @@ impl App {
                     );
                 }
                 self.save_settings();
+            }
+        }
+
+        // Dynamic port 3306 sharing between MySQL and MariaDB:
+        // - If only one of them is active (and port 3306 is free), always bind port 3306.
+        // - If both run concurrently, keep the active one on its port and assign 3307 (or 3308).
+        if self.services[i].id == "mysql" || self.services[i].id == "mariadb" {
+            let other_id = if self.services[i].id == "mysql" {
+                "mariadb"
+            } else {
+                "mysql"
+            };
+            let other_active = self.services.iter().any(|s| {
+                s.id == other_id && matches!(s.state, SvcState::Running | SvcState::Starting)
+            });
+            let other_port = self
+                .services
+                .iter()
+                .find(|s| s.id == other_id)
+                .map(|s| s.port)
+                .unwrap_or(3306);
+            let desired_port = if (!other_active || other_port != 3306)
+                && !port_is_open_timeout(3306, 80)
+            {
+                3306
+            } else if !port_is_open_timeout(3307, 80) {
+                3307
+            } else {
+                3308
+            };
+            if self.services[i].port != desired_port {
+                let old_p = self.services[i].port;
+                self.services[i].port = desired_port;
+                let reason = if other_active {
+                    format!("{} active on port {}", other_id, other_port)
+                } else {
+                    "single active SQL server uses 3306".to_string()
+                };
+                self.services[i].log.push(format!(
+                    "[{}] info  Port auto-switched {} -> {} ({})",
+                    clock_now(),
+                    old_p,
+                    desired_port,
+                    reason
+                ));
+                self.add_app_log(
+                    LogLevel::Info,
+                    &format!("{} port set to {} ({})", name, desired_port, reason),
+                );
             }
         }
 

@@ -15,6 +15,10 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.17
+- **Port Dinamis `3306`/`3307` untuk MySQL & MariaDB**: Bila hanya salah satu dari **MySQL** atau **MariaDB** yang dijalankan (dan port `3306` kosong), layanan tersebut otomatis memakai **port `3306`**. Bila keduanya dijalankan bersamaan, layanan kedua otomatis dialihkan ke **port `3307`** (atau `3308`) tanpa bentrok.
+- **GUI Resmi `n8n` (`https://github.com/n8n-io/n8n`)**: Menjalankan `n8n start` dengan `N8N_HOST=127.0.0.1`, `N8N_PORT=5678`, `N8N_USER_FOLDER=database/n8n-data`, dan `N8N_SECURE_COOKIE=false` agar editor workflow resmi **n8n-io/n8n** berjalan mulus di localhost HTTP, serta tombol **Buka GUI / Open web UI** membuka jendela aplikasi khusus (`--app=http://127.0.0.1:5678/`).
+
 ### v0.2.16
 - **Perbaikan Startup `Elasticsearch` (`java.security`)**: Otomatis memastikan `conf/security/java.security` tersedia pada JDK (`binary/java` maupun `jdk/` bawaan Elasticsearch) sehingga error `InternalError: Error loading java.security file` terselesaikan.
 - **Perbaikan Instalasi `Hermes` (`pip`)**: `PipOrScript` kini memprioritaskan interpreter Python sistem yang memiliki `pip` (mis. `%LOCALAPPDATA%\Programs\Python\Python3*\python.exe`) dibanding Python *embeddable*, serta memindai folder `Scripts/` Python & `%USERPROFILE%\.local\bin` saat mendaftarkan `hermes.exe`.

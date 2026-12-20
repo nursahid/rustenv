@@ -728,7 +728,7 @@ pub fn default_services() -> Vec<Service> {
             id: "n8n", name: "n8n", group: Group::Ai, glyph: "N8",
             accent: (0xea, 0x4b, 0x71), port: 5678, win_exe: "n8n.cmd", unix_exe: "n8n",
             vers: &["1.72.1", "1.70.3"], current: 0,
-            desc: "Workflow automation server. The editor and the webhooks it listens for answer on port 5678, so a running workflow stays reachable from the browser and from other services.",
+            desc: "Official n8n-io/n8n workflow automation server & visual Editor GUI (https://github.com/n8n-io/n8n) running on port 5678 with data in database/n8n-data.",
         }),
         svc(SvcDef {
             id: "hermes", name: "Hermes", group: Group::Ai, glyph: "He",

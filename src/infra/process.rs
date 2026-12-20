@@ -806,6 +806,20 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
                 "--allow-unconfigured",
             ]);
         }
+        "n8n" => {
+            let data_dir = crate::model::service_data_dir("n8n");
+            let _ = std::fs::create_dir_all(&data_dir);
+            let port = if s.port != 0 { s.port } else { 5678 };
+            cmd.arg("start")
+                .env("N8N_HOST", "127.0.0.1")
+                .env("N8N_PORT", port.to_string())
+                .env("N8N_PROTOCOL", "http")
+                .env("N8N_USER_FOLDER", &data_dir)
+                .env("N8N_SECURE_COOKIE", "false")
+                .env("N8N_DIAGNOSTICS_ENABLED", "false")
+                .env("N8N_PERSONALIZATION_ENABLED", "false")
+                .env("N8N_EDITOR_BASE_URL", format!("http://127.0.0.1:{}/", port));
+        }
         "mysql" | "mariadb" => {
             let data_dir = crate::model::service_data_dir(&s.id);
             cmd.arg(format!("--basedir={}", svc_root.display()))
