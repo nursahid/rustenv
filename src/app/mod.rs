@@ -370,6 +370,9 @@ pub struct App {
     pub flutter_env_loaded: bool,
     pub flutter_env_editing: bool,
     pub flutter_env_browse_rx: Option<Receiver<(usize, Option<String>)>>,
+    pub cache_clearing: bool,
+    pub cache_clear_rx: Option<Receiver<crate::infra::cache::CacheSummary>>,
+    pub last_cache_summary: Option<crate::infra::cache::CacheSummary>,
 
     pub cron: Vec<CronJob>,
     pub cron_modal: bool,
@@ -557,6 +560,9 @@ impl App {
             flutter_env_loaded: false,
             flutter_env_editing: false,
             flutter_env_browse_rx: None,
+            cache_clearing: false,
+            cache_clear_rx: None,
+            last_cache_summary: None,
             cron: Vec::new(),
             cron_modal: false,
             cron_draft: CronDraft {
@@ -1020,7 +1026,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.17")
+                            RichText::new("RustEnv 0.2.18")
                                 .size(12.6)
                                 .color(pal.muted),
                         );
@@ -1073,6 +1079,7 @@ impl eframe::App for App {
             || self.flutter_scan_rx.is_some()
             || self.flutter_cmd_rx.is_some()
             || self.flutter_env_browse_rx.is_some()
+            || self.cache_clear_rx.is_some()
             || self.port_scan_rx.is_some()
             || !self.toasts.is_empty()
             || self.toast.is_some()

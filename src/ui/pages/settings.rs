@@ -846,6 +846,61 @@ impl App {
                         self.toast("FlyEnv data folder not found on this computer");
                     }
                 }
+                setup_card(
+                    ui,
+                    &pal,
+                    if ind {
+                        "Penyimpanan & Clear Cache"
+                    } else {
+                        "Storage & Clear Cache"
+                    },
+                    |ui| {
+                        ui.label(
+                            RichText::new(if ind {
+                                "Hapus file ZIP/TAR.GZ unduhan service RustEnv, cache npm/pip, dan cache Windows Temp untuk melegakan ruang drive C:."
+                            } else {
+                                "Delete downloaded service ZIP/TAR.GZ archives, npm/pip caches, and Windows Temp files to free up space on drive C:."
+                            })
+                            .size(12.8)
+                            .color(pal.muted),
+                        );
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            if self.cache_clearing {
+                                ui.spinner();
+                                ui.label(
+                                    RichText::new(if ind {
+                                        "Membersihkan cache…"
+                                    } else {
+                                        "Clearing cache…"
+                                    })
+                                    .size(13.0)
+                                    .color(pal.muted),
+                                );
+                            } else if primary_button(ui, &pal, "Clear Cache", 120.0).clicked() {
+                                self.cache_clearing = true;
+                                let (tx, rx) = std::sync::mpsc::channel();
+                                self.cache_clear_rx = Some(rx);
+                                std::thread::spawn(move || {
+                                    let sum = crate::infra::cache::clear_all_caches();
+                                    let _ = tx.send(sum);
+                                });
+                            }
+                            if let Some(ref last) = self.last_cache_summary {
+                                ui.add_space(8.0);
+                                pill(
+                                    ui,
+                                    &format!(
+                                        "{} ({} file)",
+                                        crate::infra::cache::format_bytes(last.freed_bytes),
+                                        last.files_removed
+                                    ),
+                                    pal.ok,
+                                );
+                            }
+                        });
+                    },
+                );
                 setup_card(ui, &pal, if ind { "Pembaruan" } else { "Updates" }, |ui| {
                     ui.horizontal(|ui| {
                         pill(

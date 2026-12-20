@@ -1,4 +1,5 @@
 pub mod autoconfig;
+pub mod cache;
 pub mod cron_runner;
 pub mod env_path;
 pub mod flutter;

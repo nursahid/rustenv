@@ -14,7 +14,7 @@
 ; file, named RustEnv-Setup-<version>.exe.
 
 #define MyAppName "RustEnv"
-#define MyAppVersion "0.2.17"
+#define MyAppVersion "0.2.18"
 #define MyAppPublisher "Nur Sahid, S.P, M.Kom."
 #define MyAppExeName "rustenv.exe"
 #ifdef BundleAll

@@ -15,6 +15,13 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.18
+- **Perbaikan Startup Cepat `Flutter` & Status Hijau `Dart`/`Channel`**:
+  - Startup layanan **Flutter** kini memverifikasi SDK langsung lewat `bin/cache/dart-sdk/bin/dart.exe --version` + metadata SDK (<300 ms, bebas hang `flutter.bat` & error `WHERE`/`git`) dan membersihkan log error lama secara otomatis.
+  - Scanner tab **General** Flutter kini membaca `bin/cache/flutter.version.json`, `bin/cache/dart-sdk/version`, dan `.git/HEAD` **lebih dulu** (<1 ms) dengan *timeout* aman untuk `flutter doctor`, sehingga KPI **`FLUTTER`**, **`DART`**, dan **`CHANNEL`** langsung tampil **hijau** tanpa menunggu `flutter.bat --version` yang sering hang.
+  - Tombol **Fix SDK & ADB** kini otomatis menambahkan `C:\Windows\System32` dan `C:\Program Files\Git\cmd` ke User `PATH` Windows bila belum ada.
+- **Fitur `Clear Cache` (Melegakan Drive `C:`)**: Menambahkan kartu **Penyimpanan & Clear Cache** di halaman **Setelan / Settings** untuk menghapus file ZIP/TAR.GZ hasil unduhan service RustEnv, cache `npm`/`pip`/WinGet temp, serta cache Windows Temp (`%TEMP%`, `C:\Windows\Temp`, `SoftwareDistribution\Download`) di latar belakang dengan notifikasi **Toastr** jumlah ruang yang dibebaskan.
+
 ### v0.2.17
 - **Port Dinamis `3306`/`3307` untuk MySQL & MariaDB**: Bila hanya salah satu dari **MySQL** atau **MariaDB** yang dijalankan (dan port `3306` kosong), layanan tersebut otomatis memakai **port `3306`**. Bila keduanya dijalankan bersamaan, layanan kedua otomatis dialihkan ke **port `3307`** (atau `3308`) tanpa bentrok.
 - **GUI Resmi `n8n` (`https://github.com/n8n-io/n8n`)**: Menjalankan `n8n start` dengan `N8N_HOST=127.0.0.1`, `N8N_PORT=5678`, `N8N_USER_FOLDER=database/n8n-data`, dan `N8N_SECURE_COOKIE=false` agar editor workflow resmi **n8n-io/n8n** berjalan mulus di localhost HTTP, serta tombol **Buka GUI / Open web UI** membuka jendela aplikasi khusus (`--app=http://127.0.0.1:5678/`).

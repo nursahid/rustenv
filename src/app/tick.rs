@@ -546,5 +546,35 @@ impl App {
                 }
             }
         }
+
+        // 16. Poll background Clear Cache worker.
+        if let Some(rx) = self.cache_clear_rx.take() {
+            match rx.try_recv() {
+                Ok(sum) => {
+                    self.cache_clearing = false;
+                    let freed = crate::infra::cache::format_bytes(sum.freed_bytes);
+                    let msg = if self.setup_lang == 1 {
+                        format!(
+                            "Clear Cache selesai: {} dibebaskan ({} file, {} folder)",
+                            freed, sum.files_removed, sum.dirs_removed
+                        )
+                    } else {
+                        format!(
+                            "Cache cleared: {} freed ({} files, {} folders)",
+                            freed, sum.files_removed, sum.dirs_removed
+                        )
+                    };
+                    self.add_app_log(LogLevel::Info, &msg);
+                    self.toast_with(crate::app::ToastKind::Success, &msg);
+                    self.last_cache_summary = Some(sum);
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => {
+                    self.cache_clear_rx = Some(rx);
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.cache_clearing = false;
+                }
+            }
+        }
     }
 }

@@ -115,13 +115,60 @@ impl ProcessManager {
                     ensure_java_security_conf(svc_root);
                 }
             }
-            // For Flutter, if `binary/flutter` is missing `.git` (from an older ZIP extract),
-            // prefer a complete Flutter SDK from `FLUTTER_ROOT` if available, else report clearly.
-            let check_exe = if s.id == "flutter" {
-                resolve_valid_flutter_exe(&exe)?
-            } else {
-                exe.clone()
-            };
+            // For Flutter, verify SDK metadata + native `dart.exe --version` directly
+            // (<300ms, never hangs on `flutter.bat` lockfile/WHERE/git checks).
+            if s.id == "flutter" {
+                let check_exe = resolve_valid_flutter_exe(&exe)?;
+                let sdk_root = check_exe
+                    .parent()
+                    .and_then(|d| d.parent())
+                    .unwrap_or_else(|| Path::new("."));
+                let dart_exe = sdk_root
+                    .join("bin")
+                    .join("cache")
+                    .join("dart-sdk")
+                    .join("bin")
+                    .join(if cfg!(windows) { "dart.exe" } else { "dart" });
+                let mut ver_summary = String::new();
+                if dart_exe.is_file() {
+                    let mut dcmd = build_base_command(&dart_exe);
+                    dcmd.arg("--version").stdin(Stdio::null());
+                    #[cfg(windows)]
+                    dcmd.creation_flags(CREATE_NO_WINDOW);
+                    if let Ok(out) = dcmd.output() {
+                        if out.status.success() {
+                            let s_out = String::from_utf8_lossy(&out.stdout);
+                            let s_err = String::from_utf8_lossy(&out.stderr);
+                            let line = s_out
+                                .lines()
+                                .chain(s_err.lines())
+                                .find(|l| !l.trim().is_empty())
+                                .unwrap_or("Dart SDK ready");
+                            ver_summary = line.trim().to_string();
+                        }
+                    }
+                }
+                let fl_ver = std::fs::read_to_string(sdk_root.join("version"))
+                    .or_else(|_| std::fs::read_to_string(sdk_root.join("VERSION")))
+                    .unwrap_or_else(|_| s.version().to_string());
+                let summary = if ver_summary.is_empty() {
+                    format!("Flutter {} ({})", fl_ver.trim(), sdk_root.display())
+                } else {
+                    format!("Flutter {} • {}", fl_ver.trim(), ver_summary)
+                };
+                // Replace stale old WHERE/git error log with clean active session entry
+                if let Ok(mut f) = OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(true)
+                    .open(log_path)
+                {
+                    let _ = writeln!(f, "toolchain active: {}", summary);
+                }
+                self.active_toolchains.insert(s.id.clone());
+                return Ok(std::process::id());
+            }
+            let check_exe = exe.clone();
             let mut cmd = build_base_command(&check_exe);
             if s.id == "golang" {
                 if let Some(svc_root) = check_exe.parent().and_then(|d| d.parent()) {

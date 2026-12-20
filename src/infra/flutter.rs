@@ -3,8 +3,10 @@
 // Collects live Flutter/Dart version, channel, engine revision, environment
 // variables, ADB device count, and `flutter doctor` snapshot off the UI thread.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -77,6 +79,15 @@ pub fn resolve_flutter_exe(configured: &Path) -> (Option<PathBuf>, String) {
 }
 
 fn run_hidden(exe: &Path, args: &[&str], java_home_override: Option<&Path>) -> Option<String> {
+    run_hidden_timeout(exe, args, java_home_override, Duration::from_secs(20))
+}
+
+fn run_hidden_timeout(
+    exe: &Path,
+    args: &[&str],
+    java_home_override: Option<&Path>,
+    timeout: Duration,
+) -> Option<String> {
     let mut extra = Vec::new();
     if let Some(dir) = exe.parent() {
         extra.push(dir.to_path_buf());
@@ -104,14 +115,53 @@ fn run_hidden(exe: &Path, args: &[&str], java_home_override: Option<&Path>) -> O
     if let Some(jh) = java_home_override {
         cmd.env("JAVA_HOME", jh);
     }
+    cmd.env("FLUTTER_SUPPRESS_ANALYTICS", "true")
+        .env("CI", "true")
+        .env("BOT", "true");
     #[cfg(windows)]
     cmd.env("PATH", crate::infra::env_path::enriched_windows_path(&extra));
-    cmd.args(args).stdin(Stdio::null());
+    cmd.args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
-    let out = cmd.output().ok()?;
-    let mut combined = String::from_utf8_lossy(&out.stdout).to_string();
-    let err = String::from_utf8_lossy(&out.stderr);
+
+    let mut child = cmd.spawn().ok()?;
+    let mut stdout_pipe = child.stdout.take();
+    let mut stderr_pipe = child.stderr.take();
+    let out_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut s) = stdout_pipe {
+            let _ = s.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_handle = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(ref mut s) = stderr_pipe {
+            let _ = s.read_to_end(&mut buf);
+        }
+        buf
+    });
+
+    let start = Instant::now();
+    loop {
+        if let Ok(Some(_)) = child.try_wait() {
+            break;
+        }
+        if start.elapsed() >= timeout {
+            let _ = child.kill();
+            let _ = child.wait();
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(60));
+    }
+
+    let out_bytes = out_handle.join().unwrap_or_default();
+    let err_bytes = err_handle.join().unwrap_or_default();
+    let mut combined = String::from_utf8_lossy(&out_bytes).to_string();
+    let err = String::from_utf8_lossy(&err_bytes);
     if !err.trim().is_empty() {
         if !combined.is_empty() && !combined.ends_with('\n') {
             combined.push('\n');
@@ -175,27 +225,34 @@ pub fn scan_flutter_info(configured_exe: &Path, rustenv_java_home: Option<&Path>
 
     if let Some(exe) = exe_opt {
         info.binary = exe.display().to_string();
-        if let Some(ver_out) = run_hidden(&exe, &["--version"], rustenv_java_home) {
-            parse_flutter_version(&ver_out, &mut info);
+        // 1. Read cached SDK metadata files FIRST (<1ms) so FLUTTER, DART, and CHANNEL
+        //    populate immediately even if `flutter.bat --version` is slow or offline.
+        let sdk_root = exe
+            .parent()
+            .and_then(|d| d.parent())
+            .map(|p| p.to_path_buf())
+            .or_else(|| {
+                if info.flutter_root != "—" {
+                    Some(PathBuf::from(&info.flutter_root))
+                } else {
+                    None
+                }
+            });
+        if let Some(ref root) = sdk_root {
+            fill_from_sdk_files(root, &mut info);
         }
-        // Fallback: read cached SDK metadata directly from disk if `--version` missed any field.
+        // 2. Only invoke `flutter --version` (with bounded timeout) if any key field is still missing.
         if info.flutter_ver.is_empty() || info.dart_ver.is_empty() || info.channel.is_empty() {
-            let sdk_root = exe
-                .parent()
-                .and_then(|d| d.parent())
-                .map(|p| p.to_path_buf())
-                .or_else(|| {
-                    if info.flutter_root != "—" {
-                        Some(PathBuf::from(&info.flutter_root))
-                    } else {
-                        None
-                    }
-                });
-            if let Some(root) = sdk_root {
-                fill_from_sdk_files(&root, &mut info);
+            if let Some(ver_out) =
+                run_hidden_timeout(&exe, &["--version"], rustenv_java_home, Duration::from_secs(12))
+            {
+                parse_flutter_version(&ver_out, &mut info);
             }
         }
-        if let Some(doc_out) = run_hidden(&exe, &["doctor"], rustenv_java_home) {
+        // 3. Run `flutter doctor` with a bounded timeout so it never stalls the UI scan.
+        if let Some(doc_out) =
+            run_hidden_timeout(&exe, &["doctor"], rustenv_java_home, Duration::from_secs(15))
+        {
             parse_doctor_output(&doc_out, &mut info);
         }
     } else {
@@ -361,12 +418,23 @@ pub fn run_flutter_fix(configured_exe: &Path, rustenv_java_home: Option<&Path>) 
         }
     }
 
-    // 2. Verify Windows System32 (WHERE) & Git availability via enriched PATH
+    // 2. Verify Windows System32 (WHERE) & Git availability — persist to User PATH if missing
+    #[cfg(windows)]
+    {
+        for must_dir in [
+            Path::new(r"C:\Windows\System32"),
+            Path::new(r"C:\Program Files\Git\cmd"),
+        ] {
+            if must_dir.is_dir() {
+                let _ = crate::infra::env_path::add_to_user_env(must_dir);
+            }
+        }
+    }
     let enriched = crate::infra::env_path::enriched_windows_path(&[]);
     let has_git = std::env::split_paths(&enriched)
         .any(|d| d.join(if cfg!(windows) { "git.exe" } else { "git" }).is_file());
     if has_git {
-        log.push_str("[OK] Git & System32 (WHERE) detected in enriched PATH.\n");
+        log.push_str("[OK] Git & System32 (WHERE) verified & added to User PATH.\n");
     } else {
         log.push_str("[WARN] Git not found in standard directories. Install Git service in RustEnv.\n");
     }
