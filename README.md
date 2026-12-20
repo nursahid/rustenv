@@ -15,6 +15,16 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.23
+- **Pindahkan Folder Model AI (Ollama & llama.cpp)**: Tab **Models** pada layanan **Ollama** dan **llama.cpp** kini menyediakan input + tombol **Browse** & **Simpan & Pindahkan** untuk memindahkan seluruh model yang sudah terunduh ke folder tujuan baru (termasuk lintas drive), langsung menulis path ke `ollama.conf` / `llamacpp.conf` (tab **Config**), dan menyebarkannya ke seluruh modul AI secara real-time.
+- **Perluasan `Clear Cache` (`.cargo`)**: Tombol **Clear Cache** di tab **Setelan** kini juga membersihkan riwayat `%USERPROFILE%\.cargo` (`build/`, `registry/`, `git/`, cache lockfiles — termasuk `.cargo\bin\` bila service Rust di RustEnv sedang aktif) untuk membebaskan hingga ratusan GB di drive `C:`.
+- **Perbaikan Detektor Pembaruan GitHub**: Parser versi di `Periksa Pembaruan` kini mendukung tag GitHub Release non-semver (seperti `pra-stable`) dengan membaca versi dari nama file aset `.exe` (`RustEnv-Setup-X.Y.Z.exe`) maupun judul release.
+- **Migrasi Otomatis Path Lama `models_llamacpp` & `svc_bin` (`data/` → `binary/`)**: Membersihkan path warisan `C:\Users\...\llm.cp\models` pada `settings.ini` agar pemindaian & unduhan model **llama.cpp** selalu memakai `<RustEnv>\models\llamacpp`, serta menghapus override `svc_bin` lama yang masih mengarah ke folder `data/` agar Nginx & layanan lain tidak lagi membuat folder `data/`.
+
+### v0.2.22
+- **Detektor & Auto-Download Model AI (`models/`)**: Tab **Models** pada **llama.cpp** dan **Ollama** kini otomatis memindai folder `models/llamacpp` (`.gguf`) dan `models/ollama` (termasuk tombol **Scan Models**). Saat tombol **Mark** diklik, RustEnv memverifikasi keberadaan file di folder `models/` dan otomatis mengunduh bobot model dari HuggingFace (`llama.cpp`) atau `ollama pull` (`Ollama`) lengkap dengan progress bar bila belum ada.
+- **Tombol Peluncur `Rust Visual Automator` di Beranda**: Ketika **Rust Automator** aktif di Beranda dan binary privat `apps/rust-visual-automator/bin/rust-visual-automator.exe` tersedia, tombol **Buka Rust Visual Automator** otomatis tampil untuk membuka antarmuka visualnya. *(Khusus edisi pribadi; tidak disertakan pada rilis installer publik.)*
+
 ### v0.2.21
 - **Bundel Aplikasi `Rust Automator` (`apps/rust-automator/`)**: Menambahkan mesin otomasi AI lokal **Rust Automator** (`rust-automator.exe` + `config/agents.toml` & `config/workflows.toml`) ke dalam paket instalasi RustEnv (keduanya: Slim & WebStack).
 - **Kartu `Rust Automator` di Beranda (Home)**: Otomatis aktif dan siap dijalankan pada `http://127.0.0.1:8088` ketika layanan **Ollama** (`:11434`) atau **llama.cpp** (`:8080`) berjalan, lengkap dengan tombol **Start / Stop**, **Open `:8088/health`**, **Config**, dan **Log**.

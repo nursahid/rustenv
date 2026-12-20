@@ -306,6 +306,37 @@ impl App {
                                         "http://127.0.0.1:8088/health",
                                     );
                                 }
+                                if crate::infra::rust_automator::RustAutomatorManager::find_visual_exe()
+                                    .is_some()
+                                    && primary_button(
+                                        ui,
+                                        &pal,
+                                        if ind {
+                                            "Buka Rust Visual Automator"
+                                        } else {
+                                            "Launch Rust Visual Automator"
+                                        },
+                                        195.0,
+                                    )
+                                    .clicked()
+                                {
+                                    match self.rust_automator.launch_visual() {
+                                        Ok(()) => {
+                                            self.add_app_log(
+                                                LogLevel::Info,
+                                                "Launched Rust Visual Automator",
+                                            );
+                                            self.toast_with(
+                                                crate::app::ToastKind::Success,
+                                                "Rust Visual Automator dibuka",
+                                            );
+                                        }
+                                        Err(e) => {
+                                            self.add_app_log(LogLevel::Error, &e);
+                                            self.toast_with(crate::app::ToastKind::Error, &e);
+                                        }
+                                    }
+                                }
                             } else {
                                 ui.add_enabled_ui(ai_ready && ra_installed, |ui| {
                                     if primary_button(

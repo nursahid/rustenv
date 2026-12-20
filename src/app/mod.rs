@@ -67,6 +67,7 @@ pub enum Act {
     Scan,
     PullModel(usize, usize),
     DelModel(usize, usize),
+    MoveModelsDir(usize, String),
     SendChat,
     ClearChat,
     ServePage,
@@ -374,6 +375,8 @@ pub struct App {
     pub cache_clearing: bool,
     pub cache_clear_rx: Option<Receiver<crate::infra::cache::CacheSummary>>,
     pub last_cache_summary: Option<crate::infra::cache::CacheSummary>,
+    pub model_pull_tx: std::sync::mpsc::Sender<crate::infra::installer::ModelPullEvent>,
+    pub model_pull_rx: Receiver<crate::infra::installer::ModelPullEvent>,
 
     pub cron: Vec<CronJob>,
     pub cron_modal: bool,
@@ -403,6 +406,8 @@ pub struct App {
     pub setup_tab: usize,
     pub models_ollama: String,
     pub models_llamacpp: String,
+    pub model_dir_draft: String,
+    pub model_dir_for: Option<usize>,
     pub picker_open: bool,
     pub picker_target: usize,
     pub picker_path: String,
@@ -500,6 +505,7 @@ impl App {
             None,
         ));
 
+        let (model_pull_tx, model_pull_rx) = std::sync::mpsc::channel();
         let mut app = App {
             pal,
             light: false,
@@ -565,6 +571,8 @@ impl App {
             cache_clearing: false,
             cache_clear_rx: None,
             last_cache_summary: None,
+            model_pull_tx,
+            model_pull_rx,
             cron: Vec::new(),
             cron_modal: false,
             cron_draft: CronDraft {
@@ -592,6 +600,8 @@ impl App {
             setup_tab: 0,
             models_ollama: default_models_dir(0),
             models_llamacpp: default_models_dir(1),
+            model_dir_draft: String::new(),
+            model_dir_for: None,
             picker_open: false,
             picker_target: 0,
             picker_path: String::new(),
@@ -657,16 +667,8 @@ impl App {
                 let _ = crate::app::actions::write_vhost(site);
             }
         }
-        // Honestly detect bundled GGUF files in models/llamacpp/.
-        let llama_models_dir = std::path::PathBuf::from(&app.models_llamacpp);
-        if let Some(llama) = app.services.iter_mut().find(|s| s.id == "llamacpp") {
-            for m in &mut llama.models {
-                if llama_models_dir.join(&m.name).is_file() {
-                    m.installed = true;
-                    m.progress = 1.0;
-                }
-            }
-        }
+        // Honestly detect all GGUF & Ollama models present in the configured models/ folders.
+        app.sync_models_from_disk();
         app.site_draft.root = format!("{}/", app.setup_root.trim_end_matches(['/', '\\']));
 
         // Scan existing bin states without cluttering CWD (DL-04, DOC-02).
@@ -1029,7 +1031,7 @@ impl eframe::App for App {
                     );
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         ui.label(
-                            RichText::new("RustEnv 0.2.21")
+                            RichText::new("RustEnv 0.2.23")
                                 .size(12.6)
                                 .color(pal.muted),
                         );
@@ -1083,6 +1085,7 @@ impl eframe::App for App {
             || self.flutter_cmd_rx.is_some()
             || self.flutter_env_browse_rx.is_some()
             || self.cache_clear_rx.is_some()
+            || self.services.iter().any(|s| s.models.iter().any(|m| m.pulling))
             || self.port_scan_rx.is_some()
             || !self.toasts.is_empty()
             || self.toast.is_some()

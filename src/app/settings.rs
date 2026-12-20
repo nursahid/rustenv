@@ -46,9 +46,13 @@ pub fn top_up_web_stack(groups: &mut [StartupGroup]) {
 
 pub fn default_models_dir(target: usize) -> String {
     if target != 0 {
-        crate::model::models_dir("llamacpp").display().to_string()
+        crate::model::default_models_dir_path("llamacpp")
+            .display()
+            .to_string()
     } else {
-        crate::model::models_dir("ollama").display().to_string()
+        crate::model::default_models_dir_path("ollama")
+            .display()
+            .to_string()
     }
 }
 
@@ -156,6 +160,7 @@ impl App {
         let mut loaded_sites: Vec<Site> = Vec::new();
         let mut loaded_cron: Vec<CronJob> = Vec::new();
         let mut saw_sites = false;
+        let mut migrated_legacy = false;
 
         for line in text.lines() {
             let mut it = line.splitn(2, '=');
@@ -174,17 +179,22 @@ impl App {
                         || low.ends_with("/data/ollama/models")
                         || low.ends_with("\\.ollama\\models")
                         || low.ends_with("/.ollama/models");
-                    if !val.is_empty() && !stale {
+                    if stale {
+                        migrated_legacy = true;
+                    } else if !val.is_empty() {
                         self.models_ollama = val.to_string();
                     }
                 }
                 "models_llamacpp" | "models_llmcp" => {
                     let low = val.to_ascii_lowercase();
-                    let stale = low.ends_with("\\data\\llamacpp\\models")
+                    let stale = low.contains("llm.cp")
+                        || low.ends_with("\\data\\llamacpp\\models")
                         || low.ends_with("/data/llamacpp/models")
                         || low.ends_with("\\binary\\llamacpp\\models")
                         || low.ends_with("/binary/llamacpp/models");
-                    if !val.is_empty() && !stale {
+                    if stale {
+                        migrated_legacy = true;
+                    } else if !val.is_empty() {
                         self.models_llamacpp = val.to_string();
                     }
                 }
@@ -298,7 +308,15 @@ impl App {
                 "svc_bin" => {
                     if let Some((id, path)) = val.split_once('|') {
                         if !id.is_empty() && !path.is_empty() {
-                            crate::bins::set_custom_path(id, Some(PathBuf::from(path)));
+                            let low = path.to_ascii_lowercase().replace('/', "\\");
+                            let legacy_data_bin = low.contains("\\rustenv\\data\\")
+                                || low.contains("\\target\\release\\data\\")
+                                || low.contains("\\target\\debug\\data\\");
+                            if legacy_data_bin {
+                                migrated_legacy = true;
+                            } else {
+                                crate::bins::set_custom_path(id, Some(PathBuf::from(path)));
+                            }
                         }
                     }
                 }
@@ -313,8 +331,30 @@ impl App {
         if saw_sites {
             self.sites = loaded_sites;
         }
+        if migrated_legacy {
+            self.save_settings();
+        }
         if !loaded_cron.is_empty() {
             self.cron = loaded_cron;
+        }
+
+        // Propagate active AI models directories globally and keep ollama.conf / llamacpp.conf in sync.
+        crate::model::set_models_dir_override("ollama", &self.models_ollama);
+        crate::model::set_models_dir_override("llamacpp", &self.models_llamacpp);
+        for svc in &mut self.services {
+            if svc.id == "ollama" {
+                svc.config = crate::model::update_ai_conf_models_dir(
+                    "ollama",
+                    &svc.config,
+                    &self.models_ollama,
+                );
+            } else if svc.id == "llamacpp" {
+                svc.config = crate::model::update_ai_conf_models_dir(
+                    "llamacpp",
+                    &svc.config,
+                    &self.models_llamacpp,
+                );
+            }
         }
     }
 

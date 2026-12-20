@@ -1,20 +1,20 @@
 {
-  "name": "01a. Auto SEO Blog Writer → nursahid.com (Custom Rust Blog API)",
+  "name": "01a. Auto SEO Blog Writer (Markdown + Gambar Internet) → nursahid.com",
   "nodes": [
     {
       "parameters": {
-        "content": "## 01a. Auto SEO Blog Writer → nursahid.com (Rust Blog API)\n1. Isi `blog_username` & `blog_password` akun admin `nursahid.com` di node **Config**.\n2. Workflow otomatis login ke `POST https://nursahid.com/api/auth/login` untuk mendapat Bearer token, lalu memposting artikel SEO ke `POST https://nursahid.com/api/v1/posts`.\n3. Secara default memakai AI lokal RustEnv (`llama.cpp` di `127.0.0.1:8080`).",
-        "width": 460,
-        "height": 240,
+        "content": "## 01a. Auto SEO Blog Writer (Markdown + Gambar Internet) → nursahid.com\n1. Isi `blog_username` & `blog_password` akun admin `nursahid.com` di node **Config**.\n2. AI menulis artikel dalam format **Markdown** (`content_markdown`) + kata kunci pencarian gambar (`image_query`).\n3. Node **Cari Gambar Pendukung (Internet)** mengambil foto relevan beresolusi tinggi gratis dari Wikimedia Commons (tanpa API key, dengan fallback Unsplash).\n4. Login otomatis ke `/api/auth/login` lalu publish ke `POST https://nursahid.com/api/v1/posts`.",
+        "width": 480,
+        "height": 250,
         "color": 4
       },
-      "id": "b8f026ad-9b20-4cb7-a2de-e489703a3fe4",
+      "id": "c0dbc1c1-6929-4957-9ffb-fbddaf08c774",
       "name": "Panduan Setup",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
         0,
-        -260
+        -270
       ]
     },
     {
@@ -28,7 +28,7 @@
           ]
         }
       },
-      "id": "0a8fab10-5a5c-4239-bb0e-467ceb53a078",
+      "id": "e35b7d39-c1ef-43cb-909e-66516e358b25",
       "name": "Jadwal Harian",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -42,61 +42,73 @@
         "assignments": {
           "assignments": [
             {
-              "id": "ea8af2da-4aed-4bfe-a165-9e47be25c924",
+              "id": "4f8ec22c-eda1-40ac-9b94-659ede7a66fc",
               "name": "ai_endpoint",
               "value": "http://127.0.0.1:8080/v1/chat/completions",
               "type": "string"
             },
             {
-              "id": "c9885155-e219-48cc-9531-11c98d913f6c",
+              "id": "4d2c5c20-103a-4567-be4d-471ed34de222",
               "name": "ai_api_key",
               "value": "local",
               "type": "string"
             },
             {
-              "id": "3b183c08-a16d-4777-a6d9-c1d757915d1f",
+              "id": "f54edade-9112-4b25-8283-3d3ede02e4b1",
               "name": "ai_model",
               "value": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
               "type": "string"
             },
             {
-              "id": "c4791ee0-22ac-40b6-a0ce-c7d6adb1bd5a",
+              "id": "ab32a874-0a89-42f1-a6db-df56089d4f72",
               "name": "blog_base_url",
               "value": "https://nursahid.com",
               "type": "string"
             },
             {
-              "id": "6b5328d1-0169-4e3c-8a02-465fc776a66b",
+              "id": "718a6cbe-04ef-46a8-a95c-3b04f4face70",
               "name": "blog_username",
               "value": "YOUR_ADMIN_EMAIL_OR_USERNAME",
               "type": "string"
             },
             {
-              "id": "1162d119-624f-48bc-a6a9-b308d689d2fc",
+              "id": "6561c6ed-d0d2-4d23-ad1c-5c147a20cf79",
               "name": "blog_password",
               "value": "YOUR_ADMIN_PASSWORD",
               "type": "string"
             },
             {
-              "id": "2f29e57f-a68c-4b5f-a4b2-575969d2d3e8",
+              "id": "22facab3-8058-4e62-87f9-327cdee36d63",
               "name": "topic",
               "value": "Tips Optimasi Website Rust & AI Lokal untuk Bisnis 2026",
               "type": "string"
             },
             {
-              "id": "a9aa4cf7-fb9b-4db4-9c3b-28bf338fab06",
+              "id": "ed541c2d-4b0b-4b94-9949-9dad09ff8414",
+              "name": "image_query",
+              "value": "server technology coding laptop",
+              "type": "string"
+            },
+            {
+              "id": "e042a023-2a7b-4d84-af00-e2a2b071deb0",
+              "name": "fallback_image_url",
+              "value": "https://images.unsplash.com/photo-1555066931-4365d14bab8c?auto=format&fit=crop&w=1200&q=80",
+              "type": "string"
+            },
+            {
+              "id": "2912d026-5202-41d1-a330-f9afd256263f",
               "name": "category",
               "value": "Teknologi",
               "type": "string"
             },
             {
-              "id": "9e7786ff-216f-4dfa-a6e2-298f2940e147",
+              "id": "0e874075-4514-4951-93bb-604ace42f118",
               "name": "post_status",
               "value": "publish",
               "type": "string"
             },
             {
-              "id": "3d91c55f-b7a6-4a55-bcdd-3c68cf033fbf",
+              "id": "45fee336-cfb8-4e69-809e-9b49ffab591f",
               "name": "author",
               "value": "Nur Sahid",
               "type": "string"
@@ -105,7 +117,7 @@
         },
         "options": {}
       },
-      "id": "4ec9c1a4-256a-4ba0-8afc-024c71b6f1fa",
+      "id": "360046dd-6e60-4cba-a857-c07679508b20",
       "name": "Config",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -134,10 +146,10 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Kamu adalah penulis blog SEO profesional berbahasa Indonesia untuk nursahid.com. Kembalikan JSON valid dengan field: title, slug, excerpt, keywords, tags (array string), content_html (HTML rapi dengan h2, h3, p, ul).\" }, { role: 'user', content: 'Buatkan artikel SEO lengkap minimal 800 kata tentang: ' + $json.topic }] }) }}"
+        "jsonBody": "={{ JSON.stringify({ model: $node['Config'].json.ai_model || 'qwen2.5-0.5b-instruct-q4_k_m.gguf', temperature: 0.7, messages: [{ role: 'system', content: \"Kamu adalah penulis blog SEO profesional berbahasa Indonesia untuk nursahid.com. Kembalikan JSON valid dengan field: title, slug, excerpt, keywords, image_query (2-4 kata bahasa Inggris untuk cari foto cover), tags (array string), content_markdown (format Markdown lengkap dengan ## heading, **bold**, daftar bullet, dan blok kode bila relevan).\" }, { role: 'user', content: 'Buatkan artikel SEO lengkap minimal 800 kata dalam format Markdown tentang: ' + $json.topic }] }) }}"
       },
-      "id": "3bf1ad93-0b57-461a-b478-3fdffce9cd33",
-      "name": "AI Tulis Artikel SEO",
+      "id": "f56537ff-3dcc-4073-b824-911425c26ec2",
+      "name": "AI Tulis Artikel Markdown",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -147,14 +159,51 @@
     },
     {
       "parameters": {
-        "jsCode": "const raw = $json.choices?.[0]?.message?.content || '{}';\nlet parsed = {};\ntry { const m = raw.match(/\\{[\\s\\S]*\\}/); parsed = JSON.parse(m ? m[0] : raw); } catch { parsed = { title: $node['Config'].json.topic, content_html: '<p>' + raw + '</p>', excerpt: raw.slice(0, 160), keywords: 'teknologi,ai,rust', tags: ['teknologi','ai'] }; }\nreturn [{ json: parsed }];"
+        "jsCode": "const raw = $json.choices?.[0]?.message?.content || '';\nlet parsed = {};\ntry {\n  const m = raw.match(/\\{[\\s\\S]*\\}/);\n  parsed = JSON.parse(m ? m[0] : raw);\n} catch {\n  parsed = {\n    title: $node['Config'].json.topic,\n    content_markdown: raw,\n    excerpt: raw.replace(/[#*`>\\-]/g, '').trim().slice(0, 180),\n    keywords: 'teknologi,ai,rust',\n    tags: ['teknologi', 'ai', 'rust'],\n    image_query: $node['Config'].json.image_query || 'technology coding'\n  };\n}\nif (!parsed.content_markdown) parsed.content_markdown = parsed.content_html || parsed.content || raw;\nif (!parsed.image_query) parsed.image_query = $node['Config'].json.image_query || 'technology coding';\nreturn [{ json: parsed }];"
       },
-      "id": "20a9dc5e-c864-4193-a633-7cf426e7b9a6",
-      "name": "Parse Artikel JSON",
+      "id": "1b749dd6-e50b-416c-9494-65fb90ee8e42",
+      "name": "Parse Artikel Markdown",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         720,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ 'https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrlimit=6&gsrsearch=' + encodeURIComponent($json.image_query) + '&prop=imageinfo&iiprop=url|mime&iiurlwidth=1200&format=json' }}",
+        "options": {},
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "User-Agent",
+              "value": "RustEnv-n8n/1.0 (https://nursahid.com)"
+            }
+          ]
+        }
+      },
+      "id": "b948f2ac-473f-49da-87c7-6f31ff908d6d",
+      "name": "Cari Gambar Pendukung (Internet)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const pages = $json.query?.pages ? Object.values($json.query.pages) : [];\nlet picked = '';\nfor (const p of pages) {\n  const info = p.imageinfo?.[0];\n  const mime = String(info?.mime || '');\n  if (mime === 'image/jpeg' || mime === 'image/png' || mime === 'image/webp') {\n    picked = info.thumburl || info.url || '';\n    if (picked) break;\n  }\n}\nif (!picked) picked = $node['Config'].json.fallback_image_url;\nreturn [{ json: { image_url: picked } }];"
+      },
+      "id": "e84f972b-019e-49ab-a439-1162f6880615",
+      "name": "Pilih URL Gambar Terbaik",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
         0
       ]
     },
@@ -176,12 +225,12 @@
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify({ username_or_email: $node['Config'].json.blog_username, password: $node['Config'].json.blog_password }) }}"
       },
-      "id": "f26ce325-8cf7-4378-8b14-4239d2710b1e",
+      "id": "f9dc6d08-a93f-47f0-998d-a0448a54386c",
       "name": "Login Admin nursahid.com",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        960,
+        1440,
         0
       ]
     },
@@ -205,14 +254,14 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ title: $node['Parse Artikel JSON'].json.title, slug: $node['Parse Artikel JSON'].json.slug || '', content_html: $node['Parse Artikel JSON'].json.content_html, excerpt: $node['Parse Artikel JSON'].json.excerpt || '', keywords: $node['Parse Artikel JSON'].json.keywords || '', tags: $node['Parse Artikel JSON'].json.tags || ['teknologi'], category: $node['Config'].json.category, status: $node['Config'].json.post_status, author: $node['Config'].json.author }) }}"
+        "jsonBody": "={{ JSON.stringify({ title: $node['Parse Artikel Markdown'].json.title, slug: $node['Parse Artikel Markdown'].json.slug || '', content_markdown: $node['Parse Artikel Markdown'].json.content_markdown, format: 'markdown', excerpt: $node['Parse Artikel Markdown'].json.excerpt || '', keywords: $node['Parse Artikel Markdown'].json.keywords || '', tags: $node['Parse Artikel Markdown'].json.tags || ['teknologi'], category: $node['Config'].json.category, image: $node['Pilih URL Gambar Terbaik'].json.image_url, image_caption: 'Ilustrasi: ' + $node['Parse Artikel Markdown'].json.title, status: $node['Config'].json.post_status, author: $node['Config'].json.author }) }}"
       },
-      "id": "bf7a30c2-bca7-4851-b5f3-37df031924e5",
+      "id": "45b482e4-5688-4ef0-a742-0d6bcaa1c5dd",
       "name": "Publish ke Blog Rust nursahid.com",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1220,
+        1680,
         0
       ]
     }
@@ -233,25 +282,47 @@
       "main": [
         [
           {
-            "node": "AI Tulis Artikel SEO",
+            "node": "AI Tulis Artikel Markdown",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "AI Tulis Artikel SEO": {
+    "AI Tulis Artikel Markdown": {
       "main": [
         [
           {
-            "node": "Parse Artikel JSON",
+            "node": "Parse Artikel Markdown",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Parse Artikel JSON": {
+    "Parse Artikel Markdown": {
+      "main": [
+        [
+          {
+            "node": "Cari Gambar Pendukung (Internet)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cari Gambar Pendukung (Internet)": {
+      "main": [
+        [
+          {
+            "node": "Pilih URL Gambar Terbaik",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pilih URL Gambar Terbaik": {
       "main": [
         [
           {
@@ -278,7 +349,7 @@
   "settings": {
     "executionOrder": "v1"
   },
-  "versionId": "21572da0-eec4-448a-9e17-1c7fac0b1a2e",
+  "versionId": "edff200a-7581-40a4-8d70-167a7939544e",
   "meta": {
     "templateCredsSetupCompleted": false,
     "instanceId": "rustenv-n8n"
@@ -291,10 +362,10 @@
       "name": "nursahid.com"
     },
     {
-      "name": "rust"
+      "name": "markdown"
     },
     {
-      "name": "seo"
+      "name": "image"
     }
   ]
 }

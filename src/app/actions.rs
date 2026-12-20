@@ -417,6 +417,85 @@ impl App {
         }
     }
 
+    /// Scan `models/llamacpp/` and `models/ollama/` on disk and synchronize
+    /// each AI service's `models` list (`installed` state + any extra local `.gguf` files).
+    pub fn sync_models_from_disk(&mut self) {
+        let llama_dir = std::path::PathBuf::from(&self.models_llamacpp);
+        let found_gguf = crate::infra::installer::scan_local_gguf_models(&llama_dir);
+        if let Some(llama) = self.services.iter_mut().find(|s| s.id == "llamacpp") {
+            for m in &mut llama.models {
+                if m.pulling {
+                    continue;
+                }
+                let on_disk = found_gguf
+                    .iter()
+                    .any(|(f, _)| f.eq_ignore_ascii_case(&m.name));
+                m.installed = on_disk;
+                m.progress = if on_disk { 1.0 } else { 0.0 };
+            }
+            for (fname, bytes) in &found_gguf {
+                let exists = llama
+                    .models
+                    .iter()
+                    .any(|m| m.name.eq_ignore_ascii_case(fname));
+                if !exists {
+                    llama.models.push(crate::model::Model {
+                        name: fname.clone(),
+                        size: crate::infra::cache::format_bytes(*bytes),
+                        quant: "GGUF".to_string(),
+                        note: "Detected locally in models/llamacpp".to_string(),
+                        installed: true,
+                        pulling: false,
+                        progress: 1.0,
+                    });
+                }
+            }
+        }
+
+        let mut ollama_found = crate::infra::installer::scan_local_ollama_models(
+            &std::path::PathBuf::from(&self.models_ollama),
+        );
+        if let Ok(profile) = std::env::var("USERPROFILE") {
+            let legacy = std::path::PathBuf::from(profile)
+                .join(".ollama")
+                .join("models");
+            for name in crate::infra::installer::scan_local_ollama_models(&legacy) {
+                if !ollama_found.iter().any(|x| x.eq_ignore_ascii_case(&name)) {
+                    ollama_found.push(name);
+                }
+            }
+        }
+        if let Some(ol) = self.services.iter_mut().find(|s| s.id == "ollama") {
+            for m in &mut ol.models {
+                if m.pulling {
+                    continue;
+                }
+                let on_disk = ollama_found
+                    .iter()
+                    .any(|f| f.eq_ignore_ascii_case(&m.name));
+                m.installed = on_disk;
+                m.progress = if on_disk { 1.0 } else { 0.0 };
+            }
+            for name in &ollama_found {
+                if !name.contains(':') {
+                    continue;
+                }
+                let exists = ol.models.iter().any(|m| m.name.eq_ignore_ascii_case(name));
+                if !exists {
+                    ol.models.push(crate::model::Model {
+                        name: name.clone(),
+                        size: "local".to_string(),
+                        quant: "Ollama".to_string(),
+                        note: "Detected locally in models/ollama".to_string(),
+                        installed: true,
+                        pulling: false,
+                        progress: 1.0,
+                    });
+                }
+            }
+        }
+    }
+
     pub fn finish_open(&mut self, i: usize) {
         let Some(s) = self.services.get(i) else { return };
         let name = s.name.clone();
@@ -960,40 +1039,65 @@ impl App {
                 }
             }
             Act::SaveConf(i) => {
-                let Some(svc) = self.services.get_mut(i) else { return };
-                svc.config = self.cfg_draft.clone();
-                let path_str = svc.cfg_path.clone();
-                let path = std::path::Path::new(&path_str);
-                let write_res = path
-                    .parent()
-                    .map(std::fs::create_dir_all)
-                    .transpose()
-                    .and_then(|_| std::fs::write(path, &svc.config));
-                match write_res {
-                    Ok(()) => {
-                        svc.log.push(format!(
-                            "[{}] info  Configuration file written: {}",
-                            clock_now(),
-                            path_str
-                        ));
-                        self.add_app_log(
-                            LogLevel::Info,
-                            &format!("Configuration file written: {}", path_str),
-                        );
-                        self.toast("Configuration saved to disk");
+                let (svc_id, saved_cfg) = {
+                    let Some(svc) = self.services.get_mut(i) else { return };
+                    svc.config = self.cfg_draft.clone();
+                    let path_str = svc.cfg_path.clone();
+                    let path = std::path::Path::new(&path_str);
+                    let write_res = path
+                        .parent()
+                        .map(std::fs::create_dir_all)
+                        .transpose()
+                        .and_then(|_| std::fs::write(path, &svc.config));
+                    match write_res {
+                        Ok(()) => {
+                            svc.log.push(format!(
+                                "[{}] info  Configuration file written: {}",
+                                clock_now(),
+                                path_str
+                            ));
+                            let id = svc.id.clone();
+                            let cfg = svc.config.clone();
+                            self.add_app_log(
+                                LogLevel::Info,
+                                &format!("Configuration file written: {}", path_str),
+                            );
+                            self.toast("Configuration saved to disk");
+                            (Some(id), cfg)
+                        }
+                        Err(e) => {
+                            svc.log.push(format!(
+                                "[{}] error Failed writing {}: {}",
+                                clock_now(),
+                                path_str,
+                                e
+                            ));
+                            self.add_app_log(
+                                LogLevel::Error,
+                                &format!("Failed writing {}: {}", path_str, e),
+                            );
+                            self.toast(&format!("Save failed: {}", e));
+                            (None, String::new())
+                        }
                     }
-                    Err(e) => {
-                        svc.log.push(format!(
-                            "[{}] error Failed writing {}: {}",
-                            clock_now(),
-                            path_str,
-                            e
-                        ));
-                        self.add_app_log(
-                            LogLevel::Error,
-                            &format!("Failed writing {}: {}", path_str, e),
-                        );
-                        self.toast(&format!("Save failed: {}", e));
+                };
+                if let Some(id) = svc_id {
+                    if matches!(id.as_str(), "ollama" | "llamacpp") {
+                        if let Some(conf_dir) =
+                            crate::model::parse_ai_conf_models_dir(&id, &saved_cfg)
+                        {
+                            if id == "ollama" {
+                                self.models_ollama = conf_dir.clone();
+                            } else {
+                                self.models_llamacpp = conf_dir.clone();
+                            }
+                            crate::model::set_models_dir_override(&id, &conf_dir);
+                            if self.model_dir_for == Some(i) {
+                                self.model_dir_draft = conf_dir;
+                            }
+                            self.save_settings();
+                            self.sync_models_from_disk();
+                        }
                     }
                 }
             }
@@ -1144,21 +1248,77 @@ impl App {
                 }
             }
             Act::PullModel(i, m) => {
-                let Some(svc) = self.services.get_mut(i) else { return };
-                let Some(model) = svc.models.get_mut(m) else { return };
-                let svc_id = svc.id.clone();
-                let name = model.name.clone();
-                model.installed = true;
-                model.pulling = false;
-                model.progress = 1.0;
-                let hint = if svc_id == "ollama" {
-                    format!("Marked {} in panel — run `ollama pull {}` to download weights", name, name)
-                } else {
-                    format!("Marked {} in panel — place the .gguf file in your models folder", name)
+                let (svc_id, name, ollama_exe) = {
+                    let Some(svc) = self.services.get(i) else { return };
+                    let Some(model) = svc.models.get(m) else { return };
+                    if model.pulling {
+                        return;
+                    }
+                    let exe = if svc.id == "ollama" {
+                        Some(bins::program_path(svc))
+                    } else {
+                        None
+                    };
+                    (svc.id.clone(), model.name.clone(), exe)
                 };
-                svc.log.push(format!("[{}] info  {}", clock_now(), hint));
-                self.add_app_log(LogLevel::Info, &hint);
-                self.toast(&hint);
+                let target_dir = if svc_id == "ollama" {
+                    std::path::PathBuf::from(&self.models_ollama)
+                } else {
+                    std::path::PathBuf::from(&self.models_llamacpp)
+                };
+
+                let already_on_disk = if svc_id == "llamacpp" {
+                    crate::infra::installer::scan_local_gguf_models(&target_dir)
+                        .iter()
+                        .any(|(f, _)| f.eq_ignore_ascii_case(&name))
+                } else {
+                    crate::infra::installer::scan_local_ollama_models(&target_dir)
+                        .iter()
+                        .any(|f| f.eq_ignore_ascii_case(&name))
+                };
+
+                if already_on_disk {
+                    if let Some(svc) = self.services.get_mut(i) {
+                        if let Some(model) = svc.models.get_mut(m) {
+                            model.installed = true;
+                            model.pulling = false;
+                            model.progress = 1.0;
+                        }
+                    }
+                    let msg = format!(
+                        "Model {} terdeteksi di folder models — ditandai aktif",
+                        name
+                    );
+                    self.add_app_log(LogLevel::Info, &msg);
+                    self.toast_with(crate::app::ToastKind::Success, &msg);
+                    return;
+                }
+
+                if let Some(svc) = self.services.get_mut(i) {
+                    if let Some(model) = svc.models.get_mut(m) {
+                        model.pulling = true;
+                        model.progress = 0.04;
+                    }
+                    svc.log.push(format!(
+                        "[{}] info  Downloading model {} into {}…",
+                        clock_now(),
+                        name,
+                        target_dir.display()
+                    ));
+                }
+                let proxy = self.proxy_url();
+                let tx = self.model_pull_tx.clone();
+                crate::infra::installer::spawn_model_download(
+                    svc_id,
+                    name.clone(),
+                    target_dir,
+                    ollama_exe,
+                    proxy,
+                    tx,
+                );
+                let msg = format!("Mengunduh model {} ke folder models…", name);
+                self.add_app_log(LogLevel::Info, &msg);
+                self.toast(&msg);
             }
             Act::DelModel(i, m) => {
                 let Some(svc) = self.services.get_mut(i) else { return };
@@ -1175,6 +1335,12 @@ impl App {
                     &format!("Unmarked {} from {}", name, svc_name),
                 );
                 self.toast(&format!("{} removed from list", name));
+            }
+            Act::MoveModelsDir(i, new_dir) => {
+                let Some(svc_id) = self.services.get(i).map(|s| s.id.clone()) else {
+                    return;
+                };
+                self.apply_ai_models_dir(&svc_id, &new_dir, true);
             }
             Act::SendChat => {
                 let text = self.chat_input.trim().to_string();
@@ -1423,5 +1589,275 @@ impl App {
                 }
             }
         }
+    }
+
+    /// Update the models folder for `"ollama"` or `"llamacpp"`, optionally moving all existing
+    /// downloaded model files from the previous folder into the new one, writing the change to
+    /// the service's `.conf` file (Tab Config) + `settings.ini`, and propagating it globally.
+    pub fn apply_ai_models_dir(&mut self, svc_id: &str, raw_new_dir: &str, move_files: bool) {
+        if !matches!(svc_id, "ollama" | "llamacpp") {
+            return;
+        }
+        let new_dir = raw_new_dir.trim().to_string();
+        if new_dir.is_empty() {
+            self.toast_with(
+                crate::app::ToastKind::Warning,
+                "Lokasi folder model tidak boleh kosong",
+            );
+            return;
+        }
+        let Some(svc_idx) = self.services.iter().position(|s| s.id == svc_id) else {
+            return;
+        };
+
+        let old_dir = if svc_id == "ollama" {
+            self.models_ollama.clone()
+        } else {
+            self.models_llamacpp.clone()
+        };
+
+        let norm = |p: &str| {
+            p.trim()
+                .trim_end_matches(['\\', '/'])
+                .replace('/', "\\")
+                .to_ascii_lowercase()
+        };
+        let same_dir = norm(&old_dir) == norm(&new_dir);
+
+        let new_path = std::path::PathBuf::from(&new_dir);
+        if let Err(e) = std::fs::create_dir_all(&new_path) {
+            let msg = format!("Gagal membuat folder {}: {}", new_dir, e);
+            self.services[svc_idx]
+                .log
+                .push(format!("[{}] error {}", clock_now(), msg));
+            self.add_app_log(LogLevel::Error, &msg);
+            self.toast_with(crate::app::ToastKind::Error, &msg);
+            return;
+        }
+
+        let was_running = self.services[svc_idx].state == SvcState::Running;
+        let mut moved_count: usize = 0;
+
+        if move_files && !same_dir {
+            let old_path = std::path::PathBuf::from(&old_dir);
+            if old_path.is_dir() {
+                if was_running {
+                    self.apply(Act::Stop(svc_idx));
+                    std::thread::sleep(std::time::Duration::from_millis(350));
+                }
+                match move_dir_contents(&old_path, &new_path) {
+                    Ok(n) => {
+                        moved_count = n;
+                    }
+                    Err(e) => {
+                        let msg = format!("Gagal memindahkan model ke {}: {}", new_dir, e);
+                        self.services[svc_idx]
+                            .log
+                            .push(format!("[{}] error {}", clock_now(), msg));
+                        self.add_app_log(LogLevel::Error, &msg);
+                        self.toast_with(crate::app::ToastKind::Error, &msg);
+                        if was_running {
+                            self.apply(Act::Start(svc_idx));
+                        }
+                        return;
+                    }
+                }
+            }
+        }
+
+        if svc_id == "ollama" {
+            self.models_ollama = new_dir.clone();
+        } else {
+            self.models_llamacpp = new_dir.clone();
+        }
+        crate::model::set_models_dir_override(svc_id, &new_dir);
+
+        // Update `.conf` in memory and write directly to disk so Tab Config reflects it immediately.
+        let cfg_path_str = self.services[svc_idx].cfg_path.clone();
+        let updated_conf = crate::model::update_ai_conf_models_dir(
+            svc_id,
+            &self.services[svc_idx].config,
+            &new_dir,
+        );
+        self.services[svc_idx].config = updated_conf.clone();
+        if self.cfg_for == Some(svc_idx) {
+            self.cfg_draft = updated_conf.clone();
+        }
+        if self.model_dir_for == Some(svc_idx) {
+            self.model_dir_draft = new_dir.clone();
+        }
+
+        let cfg_path = std::path::Path::new(&cfg_path_str);
+        if let Some(parent) = cfg_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Err(e) = std::fs::write(cfg_path, &updated_conf) {
+            self.services[svc_idx].log.push(format!(
+                "[{}] warn  Gagal menulis {}: {}",
+                clock_now(),
+                cfg_path_str,
+                e
+            ));
+        } else {
+            self.services[svc_idx].log.push(format!(
+                "[{}] info  Folder model diperbarui ke {} ({} file dipindahkan) & ditulis ke {}",
+                clock_now(),
+                new_dir,
+                moved_count,
+                cfg_path_str
+            ));
+        }
+
+        self.save_settings();
+        self.sync_models_from_disk();
+
+        if move_files {
+            if was_running && !same_dir {
+                self.apply(Act::Start(svc_idx));
+            }
+            let msg = if moved_count > 0 {
+                format!(
+                    "Folder model dipindahkan ke {} ({} file) & disimpan ke .conf",
+                    new_dir, moved_count
+                )
+            } else {
+                format!("Folder model diubah ke {} & disimpan ke .conf", new_dir)
+            };
+            self.add_app_log(LogLevel::Info, &msg);
+            self.toast_with(crate::app::ToastKind::Success, &msg);
+        }
+    }
+}
+
+fn normalize_path_for_prefix_check(p: &std::path::Path) -> String {
+    // Canonicalize the deepest existing ancestor so Windows 8.3 short names (e.g. `NURSAH~1`)
+    // resolve identically even when `p` itself does not exist yet.
+    let mut cur = p.to_path_buf();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let resolved = loop {
+        if let Ok(canon) = std::fs::canonicalize(&cur) {
+            let mut full = canon;
+            for part in tail.into_iter().rev() {
+                full.push(part);
+            }
+            break full;
+        }
+        if let Some(name) = cur.file_name() {
+            tail.push(name.to_os_string());
+        }
+        if !cur.pop() {
+            break p.to_path_buf();
+        }
+    };
+    let raw = resolved.to_string_lossy().to_string();
+    let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    stripped
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase()
+}
+
+/// Recursively move all files and subdirectories from `src` into `dst`.
+/// Uses `fs::rename` when on the same volume, and falls back to copy+remove across drives.
+fn move_dir_contents(src: &std::path::Path, dst: &std::path::Path) -> Result<usize, String> {
+    let src_norm = normalize_path_for_prefix_check(src);
+    let dst_norm = normalize_path_for_prefix_check(dst);
+    if dst_norm == src_norm || dst_norm.starts_with(&format!("{}\\", src_norm)) {
+        return Err("Folder tujuan tidak boleh berada di dalam folder sumber".to_string());
+    }
+    std::fs::create_dir_all(dst).map_err(|e| format!("create_dir_all {}: {}", dst.display(), e))?;
+
+    let mut moved = 0usize;
+    let entries =
+        std::fs::read_dir(src).map_err(|e| format!("read_dir {}: {}", src.display(), e))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if from.is_dir() {
+            if !to.exists() && std::fs::rename(&from, &to).is_ok() {
+                moved += count_files_recursive(&to);
+            } else {
+                moved += move_dir_contents(&from, &to)?;
+                let _ = std::fs::remove_dir_all(&from);
+            }
+        } else {
+            if to.exists() {
+                let _ = std::fs::remove_file(&to);
+            }
+            if std::fs::rename(&from, &to).is_ok() {
+                moved += 1;
+            } else {
+                std::fs::copy(&from, &to)
+                    .map_err(|e| format!("copy {} -> {}: {}", from.display(), to.display(), e))?;
+                std::fs::remove_file(&from)
+                    .map_err(|e| format!("remove {}: {}", from.display(), e))?;
+                moved += 1;
+            }
+        }
+    }
+    Ok(moved)
+}
+
+fn count_files_recursive(dir: &std::path::Path) -> usize {
+    let mut n = 0usize;
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                n += count_files_recursive(&p);
+            } else {
+                n += 1;
+            }
+        }
+    }
+    n
+}
+
+#[cfg(test)]
+mod ai_models_dir_tests {
+    use super::*;
+
+    #[test]
+    fn ai_conf_roundtrip_llamacpp_and_ollama() {
+        let llama_init = "# llama-server\n-m D:\\Old\\qwen2.5-0.5b-instruct-q4_k_m.gguf\n--port 8080\n";
+        let llama_updated =
+            crate::model::update_ai_conf_models_dir("llamacpp", llama_init, "E:\\AI\\llamacpp");
+        assert!(llama_updated.contains("models_dir = E:\\AI\\llamacpp"));
+        assert!(llama_updated.contains("-m E:\\AI\\llamacpp\\qwen2.5-0.5b-instruct-q4_k_m.gguf"));
+        assert_eq!(
+            crate::model::parse_ai_conf_models_dir("llamacpp", &llama_updated).as_deref(),
+            Some("E:\\AI\\llamacpp")
+        );
+
+        let ol_init = "# Ollama\nport = 11434\n";
+        let ol_updated =
+            crate::model::update_ai_conf_models_dir("ollama", ol_init, "E:\\AI\\ollama");
+        assert!(ol_updated.contains("OLLAMA_MODELS = E:\\AI\\ollama"));
+        assert_eq!(
+            crate::model::parse_ai_conf_models_dir("ollama", &ol_updated).as_deref(),
+            Some("E:\\AI\\ollama")
+        );
+    }
+
+    #[test]
+    fn move_dir_contents_moves_files_and_guards_subdir() {
+        let base = std::env::temp_dir().join(format!("rustenv_move_test_{}", std::process::id()));
+        let src = base.join("src");
+        let dst = base.join("dst");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(src.join("blobs")).unwrap();
+        std::fs::write(src.join("model.gguf"), b"hello").unwrap();
+        std::fs::write(src.join("blobs").join("sha256-test"), b"blob").unwrap();
+
+        // Guard: moving into a child of src must fail cleanly.
+        assert!(move_dir_contents(&src, &src.join("nested")).is_err());
+
+        let moved = move_dir_contents(&src, &dst).unwrap();
+        assert_eq!(moved, 2);
+        assert!(dst.join("model.gguf").is_file());
+        assert!(dst.join("blobs").join("sha256-test").is_file());
+        assert!(!src.join("model.gguf").exists());
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

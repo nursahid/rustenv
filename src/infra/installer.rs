@@ -20,6 +20,286 @@ pub const DEFAULT_LLAMACPP_MODEL_URL: &str =
     "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf";
 const DEFAULT_LLAMACPP_MODEL_BYTES: u64 = 491_400_032;
 
+/// Direct HuggingFace download URLs for the preset GGUF models listed in `llama.cpp` Models tab.
+pub fn gguf_download_url(filename: &str) -> Option<(&'static str, u64)> {
+    match filename.to_ascii_lowercase().as_str() {
+        "qwen2.5-0.5b-instruct-q4_k_m.gguf" => Some((
+            "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+            491_000_000,
+        )),
+        "llama-3.2-3b-instruct-q4_k_m.gguf" => Some((
+            "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+            2_020_000_000,
+        )),
+        "qwen2.5-7b-instruct-q4_k_m.gguf" => Some((
+            "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main/qwen2.5-7b-instruct-q4_k_m.gguf",
+            4_680_000_000,
+        )),
+        "mistral-7b-instruct-v0.3-q4_k_m.gguf" => Some((
+            "https://huggingface.co/bartowski/Mistral-7B-Instruct-v0.3-GGUF/resolve/main/Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
+            4_370_000_000,
+        )),
+        "phi-3.5-mini-instruct-q4_k_m.gguf" => Some((
+            "https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF/resolve/main/Phi-3.5-mini-instruct-Q4_K_M.gguf",
+            2_390_000_000,
+        )),
+        "nomic-embed-text-v1.5-q8_0.gguf" => Some((
+            "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5-GGUF/resolve/main/nomic-embed-text-v1.5.Q8_0.gguf",
+            146_000_000,
+        )),
+        _ => None,
+    }
+}
+
+/// Scan `models/llamacpp` for installed `.gguf` files (> 1 MB), returning `(filename, bytes)`.
+pub fn scan_local_gguf_models(dir: &Path) -> Vec<(String, u64)> {
+    let mut found = Vec::new();
+    if let Ok(entries) = std::fs::read_dir(dir) {
+        for e in entries.flatten() {
+            let p = e.path();
+            if p.is_file()
+                && p.extension()
+                    .map(|ext| ext.eq_ignore_ascii_case("gguf"))
+                    .unwrap_or(false)
+            {
+                let len = e.metadata().map(|m| m.len()).unwrap_or(0);
+                if len > 1_000_000 {
+                    if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                        found.push((name.to_string(), len));
+                    }
+                }
+            }
+        }
+    }
+    found.sort_by_key(|a| a.0.to_ascii_lowercase());
+    found
+}
+
+/// Scan `models/ollama/manifests/registry.ollama.ai/library` for installed Ollama models (`name:tag`).
+pub fn scan_local_ollama_models(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let lib = dir
+        .join("manifests")
+        .join("registry.ollama.ai")
+        .join("library");
+    if let Ok(models) = std::fs::read_dir(&lib) {
+        for m in models.flatten() {
+            let mp = m.path();
+            if !mp.is_dir() {
+                continue;
+            }
+            let Some(mname) = mp.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if let Ok(tags) = std::fs::read_dir(&mp) {
+                for t in tags.flatten() {
+                    if t.path().is_file() {
+                        if let Some(tag) = t.file_name().to_str() {
+                            if tag == "latest" {
+                                found.push(mname.to_string());
+                            }
+                            found.push(format!("{}:{}", mname, tag));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    found
+}
+
+#[derive(Clone, Debug)]
+pub struct ModelPullEvent {
+    pub svc_id: String,
+    pub model_name: String,
+    pub progress: f32,
+    pub done: Option<Result<String, String>>,
+}
+
+/// Download a specific `llama.cpp` GGUF model or pull an `ollama` model into the
+/// configured `models/` directory on a background thread, streaming progress events.
+pub fn spawn_model_download(
+    svc_id: String,
+    model_name: String,
+    target_dir: PathBuf,
+    ollama_exe: Option<PathBuf>,
+    proxy: Option<String>,
+    tx: Sender<ModelPullEvent>,
+) {
+    std::thread::spawn(move || {
+        let _ = std::fs::create_dir_all(&target_dir);
+        if svc_id == "llamacpp" {
+            let dest = target_dir.join(&model_name);
+            if dest.is_file()
+                && std::fs::metadata(&dest)
+                    .map(|m| m.len() > 1_000_000)
+                    .unwrap_or(false)
+            {
+                let _ = tx.send(ModelPullEvent {
+                    svc_id,
+                    model_name: model_name.clone(),
+                    progress: 1.0,
+                    done: Some(Ok(format!(
+                        "Model {} sudah tersedia di {}",
+                        model_name,
+                        target_dir.display()
+                    ))),
+                });
+                return;
+            }
+            let Some((url, expected_bytes)) = gguf_download_url(&model_name) else {
+                let _ = tx.send(ModelPullEvent {
+                    svc_id,
+                    model_name: model_name.clone(),
+                    progress: 0.0,
+                    done: Some(Err(format!(
+                        "URL unduhan otomatis belum tersedia untuk {}. Letakkan file di {}",
+                        model_name,
+                        target_dir.display()
+                    ))),
+                });
+                return;
+            };
+            let part = target_dir.join(format!("{}.part", model_name));
+            let _ = std::fs::remove_file(&part);
+            let curl = if Path::new(r"C:\Windows\System32\curl.exe").is_file() {
+                r"C:\Windows\System32\curl.exe"
+            } else {
+                "curl"
+            };
+            let mut cmd = Command::new(curl);
+            cmd.args(["-L", "--fail", "--silent", "--show-error", "-o"])
+                .arg(&part);
+            if let Some(ref p) = proxy {
+                cmd.args(["-x", p]);
+            }
+            cmd.arg(url)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+
+            match cmd.spawn() {
+                Ok(mut child) => loop {
+                    match child.try_wait() {
+                        Ok(Some(status)) => {
+                            if status.success() && part.is_file() {
+                                let _ = std::fs::rename(&part, &dest);
+                                let _ = tx.send(ModelPullEvent {
+                                    svc_id,
+                                    model_name: model_name.clone(),
+                                    progress: 1.0,
+                                    done: Some(Ok(format!(
+                                        "Model {} berhasil diunduh ke {}",
+                                        model_name,
+                                        target_dir.display()
+                                    ))),
+                                });
+                            } else {
+                                let _ = std::fs::remove_file(&part);
+                                let _ = tx.send(ModelPullEvent {
+                                    svc_id,
+                                    model_name: model_name.clone(),
+                                    progress: 0.0,
+                                    done: Some(Err(format!("Gagal mengunduh {}", model_name))),
+                                });
+                            }
+                            return;
+                        }
+                        Ok(None) => {
+                            let cur = std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0);
+                            let pct = (cur as f32 / expected_bytes.max(1) as f32).clamp(0.02, 0.98);
+                            let _ = tx.send(ModelPullEvent {
+                                svc_id: svc_id.clone(),
+                                model_name: model_name.clone(),
+                                progress: pct,
+                                done: None,
+                            });
+                            std::thread::sleep(std::time::Duration::from_millis(450));
+                        }
+                        Err(e) => {
+                            let _ = std::fs::remove_file(&part);
+                            let _ = tx.send(ModelPullEvent {
+                                svc_id,
+                                model_name,
+                                progress: 0.0,
+                                done: Some(Err(e.to_string())),
+                            });
+                            return;
+                        }
+                    }
+                },
+                Err(e) => {
+                    let _ = tx.send(ModelPullEvent {
+                        svc_id,
+                        model_name,
+                        progress: 0.0,
+                        done: Some(Err(format!("gagal menjalankan curl: {}", e))),
+                    });
+                }
+            }
+        } else if svc_id == "ollama" {
+            let Some(exe) = ollama_exe.filter(|p| p.is_file()) else {
+                let _ = tx.send(ModelPullEvent {
+                    svc_id,
+                    model_name,
+                    progress: 0.0,
+                    done: Some(Err(
+                        "Binary Ollama tidak ditemukan. Install & Start Ollama dulu.".to_string(),
+                    )),
+                });
+                return;
+            };
+            let mut cmd = Command::new(&exe);
+            cmd.args(["pull", &model_name])
+                .env("OLLAMA_MODELS", &target_dir)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+            let _ = tx.send(ModelPullEvent {
+                svc_id: svc_id.clone(),
+                model_name: model_name.clone(),
+                progress: 0.25,
+                done: None,
+            });
+            match cmd.output() {
+                Ok(out) if out.status.success() => {
+                    let _ = tx.send(ModelPullEvent {
+                        svc_id,
+                        model_name: model_name.clone(),
+                        progress: 1.0,
+                        done: Some(Ok(format!("Model Ollama {} berhasil diunduh", model_name))),
+                    });
+                }
+                Ok(out) => {
+                    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    let _ = tx.send(ModelPullEvent {
+                        svc_id,
+                        model_name,
+                        progress: 0.0,
+                        done: Some(Err(if err.is_empty() {
+                            "ollama pull gagal — pastikan layanan Ollama sedang Running".to_string()
+                        } else {
+                            err
+                        })),
+                    });
+                }
+                Err(e) => {
+                    let _ = tx.send(ModelPullEvent {
+                        svc_id,
+                        model_name,
+                        progress: 0.0,
+                        done: Some(Err(e.to_string())),
+                    });
+                }
+            }
+        }
+    });
+}
+
 /// Returns `true` if `models/llamacpp/` already contains a `.gguf` model
 /// (also auto-migrates any `.gguf` found in legacy `binary/llamacpp/models/`).
 pub fn llamacpp_has_model(_svc: &Service) -> bool {

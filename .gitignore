@@ -18,6 +18,8 @@ binary/certs/
 database/
 models/
 apps/*/bin/
+apps/rust-visual-automator/
+assets/sources/rust-visual-automator/
 craft.json
 feed.json
 transcript.json

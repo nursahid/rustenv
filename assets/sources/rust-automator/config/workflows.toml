@@ -1,0 +1,95 @@
+# =====================================================================
+#  rust-automator — definisi LLM, keamanan, MCP server, dan workflow
+#  Nilai di sini dapat di-override lewat .env (LLM_BASE_URL, LLM_MODEL, SERVER_BIND)
+# =====================================================================
+
+[llm]
+provider = "ollama"                 # "ollama" | "llamacpp" | "openai" (endpoint kompatibel OpenAI lain)
+base_url = "http://localhost:11434" # llama-server biasanya http://localhost:8080
+model = "qwen2.5:7b"                # model harus mendukung tool calling (qwen2.5, llama3.1, mistral-nemo, ...)
+temperature = 0.2
+timeout_secs = 600
+
+[server]
+enabled = true
+bind = "127.0.0.1:8088"             # gunakan 0.0.0.0 hanya bila perlu diakses dari jaringan lain
+
+[engine]
+max_concurrent_jobs = 1             # LLM lokal umumnya hanya kuat 1 permintaan sekaligus
+max_steps = 8                       # batas putaran tool calling per job
+memory_window = 20                  # jumlah pesan riwayat yang dimuat untuk sesi persisten
+max_tool_output_chars = 12000
+
+[sandbox]
+# Folder yang boleh dibaca/ditulis tool file (local_file_reader / local_file_writer / list_directory)
+allowed_paths = ["./inbox_dokumen", "./output_ringkasan", "./workspace"]
+max_file_bytes = 2097152
+# Program yang boleh dijalankan tool `shell_command` (kosong = tool nonaktif). Contoh: ["git", "df"]
+allowed_commands = []
+# Host yang boleh dipanggil `http_request` (kosong = semua host)
+allowed_hosts = []
+
+# Database SQLite yang boleh di-query read-only oleh tool `sqlite_query`
+[sandbox.sqlite_databases]
+automator = "./data/automator.db"
+
+[health]
+# Layanan lokal yang diperiksa oleh tool system_health_check
+urls = ["http://localhost:11434/api/version"]
+
+# ---------------------------------------------------------------------
+#  MCP server (stdio). Tool-nya bernama "<name>__<tool>"; tulis <name> di
+#  `tools = [...]` untuk memberi agent semua tool dari server tersebut.
+#  Butuh Node.js (npx) untuk server resmi @modelcontextprotocol/*.
+# ---------------------------------------------------------------------
+[[mcp_servers]]
+name = "filesystem_mcp"
+enabled = false                     # ubah ke true setelah Node.js terpasang
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "./inbox_dokumen", "./output_ringkasan"]
+
+# [[mcp_servers]]
+# name = "git_mcp"
+# command = "uvx"
+# args = ["mcp-server-git", "--repository", "."]
+
+# ---------------------------------------------------------------------
+#  Workflow
+#  trigger: "cron" | "webhook" | "file_watch" | "manual"
+#  Semua workflow juga bisa dipicu lewat POST /webhook/<name> atau CLI `run`.
+# ---------------------------------------------------------------------
+
+[[workflows]]
+name = "ringkas_dokumen_harian"
+enabled = true
+trigger = "file_watch"
+watch_path = "./inbox_dokumen"
+archive_path = "./inbox_dokumen/selesai"   # file dipindah ke sini setelah masuk antrean
+agent = "analis_dokumen"
+# Fallback deterministik: jawaban akhir agent juga disimpan sebagai file .md di sini
+output_dir = "./output_ringkasan"
+
+[[workflows]]
+name = "laporan_status_pagi"
+enabled = true
+trigger = "cron"
+schedule = "0 0 7 * * *"            # detik menit jam tgl bln hari → setiap hari pukul 07:00 waktu lokal
+system_prompt = "Periksa log sistem dan status layanan lokal, lalu kirimkan ringkasan status melalui webhook notifikasi."
+prompt = "Buat laporan status pagi ini. Gunakan system_health_check, lalu ringkas temuan penting dalam poin-poin singkat."
+tools = ["http_request", "system_health_check"]
+output_dir = "./workspace/laporan"
+
+[[workflows]]
+name = "asisten_chat"
+enabled = true
+trigger = "webhook"
+agent = "asisten_umum"
+session = "per_run"                 # kirim "session_id" di body webhook untuk melanjutkan percakapan
+
+[[workflows]]
+name = "ekstrak_data_json"
+enabled = true
+trigger = "manual"
+system_prompt = "Ekstrak data terstruktur dari teks pengguna. Balas HANYA dengan objek JSON berisi field: nama, tanggal, jumlah, catatan."
+json_output = true
+tools = []

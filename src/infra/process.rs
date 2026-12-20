@@ -1041,7 +1041,21 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
             }
         }
         "llamacpp" if s.port != 0 => {
-            if let Some(model_path) = find_llamacpp_gguf() {
+            let conf_model = std::fs::read_to_string(&s.cfg_path)
+                .ok()
+                .and_then(|c| {
+                    c.lines().find_map(|line| {
+                        let t = line.trim();
+                        if let Some(rest) = t.strip_prefix("-m ") {
+                            let p = PathBuf::from(rest.trim().trim_matches('"'));
+                            if p.is_file() {
+                                return Some(p);
+                            }
+                        }
+                        None
+                    })
+                });
+            if let Some(model_path) = conf_model.or_else(find_llamacpp_gguf) {
                 cmd.arg("-m").arg(model_path);
             }
             cmd.args([

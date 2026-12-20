@@ -123,23 +123,73 @@ pub fn launch_installer(path: &Path) -> Result<(), String> {
     }
 }
 
-/// Compare semantic version strings (`"0.2.0"` vs `"v0.2.1"` -> `true`).
+/// Extract the first `MAJOR.MINOR.PATCH` semantic version found in `text`
+/// (e.g. `"v0.2.21"` -> `"0.2.21"`, `"RustEnv-Setup-0.2.19.exe"` -> `"0.2.19"`).
+pub fn extract_semver(text: &str) -> Option<String> {
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            let start = i;
+            let mut j = i;
+            let mut dots = 0usize;
+            let mut seg_digits = 0usize;
+            while j < bytes.len() {
+                let b = bytes[j];
+                if b.is_ascii_digit() {
+                    seg_digits += 1;
+                    j += 1;
+                } else if b == b'.' && seg_digits > 0 && dots < 2 {
+                    dots += 1;
+                    seg_digits = 0;
+                    j += 1;
+                } else {
+                    break;
+                }
+            }
+            if dots == 2 && seg_digits > 0 {
+                let candidate = &text[start..j];
+                if candidate.split('.').all(|p| p.parse::<u32>().is_ok()) {
+                    return Some(candidate.to_string());
+                }
+            }
+            i = j.max(i + 1);
+            continue;
+        }
+        i += 1;
+    }
+    None
+}
+
+fn parse_semver_tuple(s: &str) -> Option<(u32, u32, u32)> {
+    let ver = extract_semver(s)?;
+    let mut it = ver.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
+    Some((
+        it.next().unwrap_or(0),
+        it.next().unwrap_or(0),
+        it.next().unwrap_or(0),
+    ))
+}
+
+/// Compare semantic version strings (`"0.2.0"` vs `"v0.2.1"` -> `true`,
+/// `"0.2.9"` vs `"RustEnv-Setup-0.2.19.exe"` -> `true`).
 pub fn is_newer_version(current: &str, candidate: &str) -> bool {
-    let parse = |s: &str| -> (u32, u32, u32) {
-        let clean = s
-            .trim()
-            .trim_start_matches(['v', 'V'])
-            .split(['-', '+'])
-            .next()
-            .unwrap_or("");
-        let mut it = clean.split('.').map(|p| p.parse::<u32>().unwrap_or(0));
-        (
-            it.next().unwrap_or(0),
-            it.next().unwrap_or(0),
-            it.next().unwrap_or(0),
-        )
-    };
-    parse(candidate) > parse(current)
+    match (parse_semver_tuple(current), parse_semver_tuple(candidate)) {
+        (Some(cur), Some(cand)) => cand > cur,
+        _ => false,
+    }
+}
+
+/// Resolve the version string from a GitHub release JSON payload by checking
+/// `tag_name`, the selected installer asset URL/filename, and release `name`.
+fn resolve_release_version(
+    tag: Option<&str>,
+    asset_url: Option<&str>,
+    release_name: Option<&str>,
+) -> Option<String> {
+    tag.and_then(extract_semver)
+        .or_else(|| asset_url.and_then(extract_semver))
+        .or_else(|| release_name.and_then(extract_semver))
 }
 
 fn curl_exe() -> &'static str {
@@ -178,14 +228,25 @@ fn fetch_latest_release(proxy: Option<&str>) -> Result<Option<UpdateInfo>, Strin
         return Err("no published GitHub release found yet".to_string());
     }
     let body = String::from_utf8_lossy(&out.stdout);
-    let tag = json_str(&body, "\"tag_name\"")
-        .ok_or_else(|| "GitHub release response missing tag_name".to_string())?;
-    if !is_newer_version(CURRENT_VERSION, &tag) {
+    let tag = json_str(&body, "\"tag_name\"");
+    let release_name = json_str(&body, "\"name\"");
+    let asset_url = find_installer_asset_url(&body);
+    let version = resolve_release_version(
+        tag.as_deref(),
+        asset_url.as_deref(),
+        release_name.as_deref(),
+    )
+    .ok_or_else(|| {
+        format!(
+            "GitHub release ({}) does not contain a recognizable version number",
+            tag.as_deref().unwrap_or("unknown")
+        )
+    })?;
+    if !is_newer_version(CURRENT_VERSION, &version) {
         return Ok(None);
     }
 
-    let version = tag.trim_start_matches(['v', 'V']).to_string();
-    let download_url = find_installer_asset_url(&body)
+    let download_url = asset_url
         .or_else(|| json_str(&body, "\"html_url\""))
         .unwrap_or_else(|| "https://github.com/nursahid/rustenv/releases/latest".to_string());
     let notes = json_str(&body, "\"body\"")
@@ -249,24 +310,27 @@ fn download_update_file(url: &str, version: &str, proxy: Option<&str>) -> Result
 }
 
 fn find_installer_asset_url(body: &str) -> Option<String> {
-    let mut fallback: Option<String> = None;
+    let mut best_thin: Option<((u32, u32, u32), String)> = None;
+    let mut fallback: Option<((u32, u32, u32), String)> = None;
     let mut search_from = 0usize;
     while let Some(pos) = body[search_from..].find("\"browser_download_url\"") {
         let start = search_from + pos + "\"browser_download_url\"".len();
         if let Some(url) = read_json_value_after_colon(&body[start..]) {
             let low = url.to_ascii_lowercase();
-            if low.ends_with(".exe") {
+            if low.ends_with(".exe") && !low.contains("-private") {
+                let ver = parse_semver_tuple(&url).unwrap_or((0, 0, 0));
                 if !low.contains("nginx-php-mysql") && !low.contains("full") {
-                    return Some(url);
-                }
-                if fallback.is_none() {
-                    fallback = Some(url);
+                    if best_thin.as_ref().map(|(v, _)| ver >= *v).unwrap_or(true) {
+                        best_thin = Some((ver, url));
+                    }
+                } else if fallback.as_ref().map(|(v, _)| ver >= *v).unwrap_or(true) {
+                    fallback = Some((ver, url));
                 }
             }
         }
         search_from = start;
     }
-    fallback
+    best_thin.or(fallback).map(|(_, u)| u)
 }
 
 fn json_str(body: &str, key: &str) -> Option<String> {
@@ -301,10 +365,24 @@ mod tests {
     #[test]
     fn compares_semver_versions_accurately() {
         assert!(is_newer_version("0.2.0", "v0.2.1"));
+        assert!(is_newer_version("0.2.9", "0.2.19"));
+        assert!(is_newer_version("0.2.9", "v0.2.21"));
         assert!(is_newer_version("0.2.0", "0.3.0"));
         assert!(is_newer_version("0.2.0", "v1.0.0"));
         assert!(!is_newer_version("0.2.0", "v0.2.0"));
         assert!(!is_newer_version("0.2.0", "0.1.9"));
+        assert!(!is_newer_version("0.2.9", "pra-stable"));
+    }
+
+    #[test]
+    fn resolves_version_from_asset_when_tag_is_non_semver() {
+        let ver = resolve_release_version(
+            Some("pra-stable"),
+            Some("https://github.com/nursahid/rustenv/releases/download/pra-stable/RustEnv-Setup-0.2.19.exe"),
+            Some("Release Tested"),
+        );
+        assert_eq!(ver.as_deref(), Some("0.2.19"));
+        assert!(is_newer_version("0.2.9", ver.as_deref().unwrap()));
     }
 
     #[test]

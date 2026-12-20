@@ -1,5 +1,7 @@
 use eframe::egui::Color32;
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{OnceLock, RwLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 // ---------------------------------------------------------------------------
@@ -48,9 +50,134 @@ pub fn apps_dir() -> PathBuf {
     app_base_dir().join("apps")
 }
 
-/// Per-provider AI models folder (`<root>/models/<provider>`, e.g. `models/ollama`, `models/llamacpp`).
-pub fn models_dir(provider: &str) -> PathBuf {
+static MODELS_DIR_OVERRIDES: OnceLock<RwLock<HashMap<String, PathBuf>>> = OnceLock::new();
+
+/// Default per-provider AI models folder (`<root>/models/<provider>`).
+pub fn default_models_dir_path(provider: &str) -> PathBuf {
     app_base_dir().join("models").join(provider)
+}
+
+/// Set the active runtime AI models directory for a provider (`"ollama"` or `"llamacpp"`).
+/// All services, model scanners, downloaders, and config writers immediately read this path.
+pub fn set_models_dir_override(provider: &str, path: impl AsRef<Path>) {
+    let trimmed = path.as_ref().to_string_lossy().trim().to_string();
+    let map = MODELS_DIR_OVERRIDES.get_or_init(|| RwLock::new(HashMap::new()));
+    if let Ok(mut guard) = map.write() {
+        if trimmed.is_empty() {
+            guard.remove(provider);
+        } else {
+            guard.insert(provider.to_string(), PathBuf::from(trimmed));
+        }
+    }
+}
+
+/// Per-provider AI models folder (`<root>/models/<provider>`, or custom user-configured path).
+pub fn models_dir(provider: &str) -> PathBuf {
+    if let Some(map) = MODELS_DIR_OVERRIDES.get() {
+        if let Ok(guard) = map.read() {
+            if let Some(custom) = guard.get(provider) {
+                if !custom.as_os_str().is_empty() {
+                    return custom.clone();
+                }
+            }
+        }
+    }
+    default_models_dir_path(provider)
+}
+
+/// Update `models_dir` / `OLLAMA_MODELS` (and `-m` for llama.cpp) inside an AI service `.conf` text.
+pub fn update_ai_conf_models_dir(svc_id: &str, current_conf: &str, new_dir: &str) -> String {
+    let clean_dir = new_dir.trim();
+    if svc_id == "ollama" {
+        let mut lines: Vec<String> = Vec::new();
+        let mut updated = false;
+        for line in current_conf.lines() {
+            let trimmed = line.trim();
+            let low = trimmed.to_ascii_lowercase();
+            if low.starts_with("ollama_models") && trimmed.contains('=') {
+                lines.push(format!("OLLAMA_MODELS = {}", clean_dir));
+                updated = true;
+            } else {
+                lines.push(line.to_string());
+            }
+        }
+        if !updated {
+            lines.push(format!("OLLAMA_MODELS = {}", clean_dir));
+        }
+        let mut out = lines.join("\n");
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        return out;
+    }
+
+    if svc_id == "llamacpp" {
+        let mut lines: Vec<String> = Vec::new();
+        let mut updated_dir = false;
+        let mut updated_m = false;
+        for line in current_conf.lines() {
+            let trimmed = line.trim();
+            let low = trimmed.to_ascii_lowercase();
+            if low.starts_with("models_dir") && trimmed.contains('=') {
+                lines.push(format!("models_dir = {}", clean_dir));
+                updated_dir = true;
+            } else if let Some(rest) = trimmed.strip_prefix("-m ") {
+                let old_val = rest.trim().trim_matches('"');
+                let fname = Path::new(old_val)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or("qwen2.5-0.5b-instruct-q4_k_m.gguf");
+                let joined = PathBuf::from(clean_dir).join(fname);
+                lines.push(format!("-m {}", joined.display()));
+                updated_m = true;
+            } else {
+                lines.push(line.to_string());
+            }
+        }
+        if !updated_dir {
+            let insert_at = lines
+                .iter()
+                .position(|l| !l.trim().is_empty() && !l.trim().starts_with('#'))
+                .unwrap_or(lines.len());
+            lines.insert(insert_at, format!("models_dir = {}", clean_dir));
+        }
+        if !updated_m {
+            let joined = PathBuf::from(clean_dir).join("qwen2.5-0.5b-instruct-q4_k_m.gguf");
+            lines.push(format!("-m {}", joined.display()));
+        }
+        let mut out = lines.join("\n");
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        return out;
+    }
+
+    current_conf.to_string()
+}
+
+/// Extract `models_dir` / `OLLAMA_MODELS` from an AI service `.conf` text if present.
+pub fn parse_ai_conf_models_dir(svc_id: &str, conf: &str) -> Option<String> {
+    for line in conf.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
+            continue;
+        }
+        if let Some((k, v)) = trimmed.split_once('=') {
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().trim_matches('"').trim_matches('\'').trim();
+            if val.is_empty() {
+                continue;
+            }
+            if svc_id == "ollama" && (key == "ollama_models" || key == "models_dir") {
+                return Some(val.to_string());
+            }
+            if svc_id == "llamacpp" && key == "models_dir" {
+                return Some(val.to_string());
+            }
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -419,7 +546,14 @@ fn svc(d: SvcDef<'_>) -> Service {
         models: models_for(d.id),
         link: link_for(d.id),
     };
-    s.config = default_config(&s);
+    s.config = if matches!(d.id, "ollama" | "llamacpp") {
+        std::fs::read_to_string(&s.cfg_path)
+            .ok()
+            .filter(|c| !c.trim().is_empty())
+            .unwrap_or_else(|| default_config(&s))
+    } else {
+        default_config(&s)
+    };
     s
 }
 
@@ -457,10 +591,25 @@ pub fn default_config(s: &Service) -> String {
             "storage:\n  dbPath: ./data/db\nnet:\n  bindIp: 127.0.0.1\n  port: {}\n",
             s.port
         ),
-        "llamacpp" => format!(
-            "# llama-server flags, one per line\n# bundled 4GB-RAM model in ../models/\n-m ../models/qwen2.5-0.5b-instruct-q4_k_m.gguf\n--host 127.0.0.1\n--port {}\n-c 2048\n--threads 4\n-ngl 0\n",
-            s.port
-        ),
+        "llamacpp" => {
+            let mdir = models_dir("llamacpp");
+            let model_file = mdir.join("qwen2.5-0.5b-instruct-q4_k_m.gguf");
+            format!(
+                "# llama-server flags, one per line\n# Models directory (managed by RustEnv)\nmodels_dir = {}\n-m {}\n--host 127.0.0.1\n--port {}\n-c 2048\n--threads 4\n-ngl 0\n",
+                mdir.display(),
+                model_file.display(),
+                s.port
+            )
+        }
+        "ollama" => {
+            let mdir = models_dir("ollama");
+            format!(
+                "# Ollama configuration\n# Models directory (managed by RustEnv)\nOLLAMA_MODELS = {}\nOLLAMA_HOST = 127.0.0.1:{}\nport = {}\n",
+                mdir.display(),
+                s.port,
+                s.port
+            )
+        }
         _ => format!(
             "# {} {} configuration\n# generated by RustEnv\nport = {}\n",
             s.name,

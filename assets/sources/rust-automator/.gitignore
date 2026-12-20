@@ -1,0 +1,6 @@
+/target
+.env
+/data
+/inbox_dokumen
+/output_ringkasan
+/workspace

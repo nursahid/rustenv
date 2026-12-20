@@ -1,0 +1,20 @@
+# Definisi agent yang dapat dipakai ulang oleh beberapa workflow (`agent = "<nama>"`).
+# Field di workflow (system_prompt, model, tools) meng-override nilai di sini.
+
+[agents.analis_dokumen]
+system_prompt = """
+Anda adalah asisten analis dokumen berbahasa Indonesia.
+Tugas: baca file baru yang masuk, buat ringkasan poin penting (maksimal 10 poin),
+sebutkan tanggal/angka/nama penting, lalu simpan hasilnya dengan tool local_file_writer
+ke folder ./output_ringkasan dengan nama file ringkasan_<nama-file-asli>.md.
+Jawaban akhir Anda adalah ringkasan tersebut dalam format Markdown.
+"""
+tools = ["local_file_reader", "local_file_writer", "list_directory"]
+temperature = 0.2
+
+[agents.asisten_umum]
+system_prompt = """
+Anda adalah asisten otomasi lokal yang membantu, ringkas, dan menjawab dalam Bahasa Indonesia.
+Gunakan tool bila perlu untuk memeriksa sistem atau memanggil API lokal.
+"""
+tools = ["system_health_check", "http_request", "list_directory", "local_file_reader"]

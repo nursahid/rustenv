@@ -284,7 +284,10 @@ impl App {
             save = true;
         }
         if save {
-            self.save_settings();
+            let ol = self.models_ollama.clone();
+            let ll = self.models_llamacpp.clone();
+            self.apply_ai_models_dir("ollama", &ol, false);
+            self.apply_ai_models_dir("llamacpp", &ll, false);
             self.toast(if ind {
                 "Lokasi model disimpan"
             } else {
@@ -857,9 +860,9 @@ impl App {
                     |ui| {
                         ui.label(
                             RichText::new(if ind {
-                                "Hapus file ZIP/TAR.GZ unduhan service RustEnv, cache npm/pip, dan cache Windows Temp untuk melegakan ruang drive C:."
+                                "Hapus arsip ZIP/TAR.GZ service, cache npm/pip, Windows Temp, serta riwayat .cargo (build, registry, git — termasuk .cargo\\bin jika service Rust aktif) untuk melegakan drive C:."
                             } else {
-                                "Delete downloaded service ZIP/TAR.GZ archives, npm/pip caches, and Windows Temp files to free up space on drive C:."
+                                "Delete service ZIP/TAR.GZ archives, npm/pip caches, Windows Temp, and .cargo history (build, registry, git — plus .cargo\\bin when Rust service is active) to free up drive C:."
                             })
                             .size(12.8)
                             .color(pal.muted),
@@ -879,10 +882,14 @@ impl App {
                                 );
                             } else if primary_button(ui, &pal, "Clear Cache", 120.0).clicked() {
                                 self.cache_clearing = true;
+                                let rust_active = self
+                                    .services
+                                    .iter()
+                                    .any(|s| s.id == "rust" && s.state == crate::model::SvcState::Running);
                                 let (tx, rx) = std::sync::mpsc::channel();
                                 self.cache_clear_rx = Some(rx);
                                 std::thread::spawn(move || {
-                                    let sum = crate::infra::cache::clear_all_caches();
+                                    let sum = crate::infra::cache::clear_all_caches(rust_active);
                                     let _ = tx.send(sum);
                                 });
                             }

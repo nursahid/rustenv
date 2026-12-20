@@ -574,6 +574,65 @@ impl App {
                     });
             }
             4 => {
+                let active_dir = if s.id == "ollama" {
+                    self.models_ollama.clone()
+                } else {
+                    self.models_llamacpp.clone()
+                };
+                if self.model_dir_for != Some(idx) {
+                    self.model_dir_draft = active_dir.clone();
+                    self.model_dir_for = Some(idx);
+                }
+
+                // Move Models Folder card (Browse + Save & Move -> updates .conf & all AI paths).
+                egui::Frame::none()
+                    .fill(pal.card)
+                    .rounding(Rounding::same(10.0))
+                    .stroke(Stroke::new(1.0_f32, pal.border))
+                    .inner_margin(egui::Margin::symmetric(14.0, 12.0))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.label(
+                            RichText::new("Pindahkan Folder Model")
+                                .size(14.8)
+                                .strong()
+                                .color(pal.text),
+                        );
+                        ui.label(
+                            RichText::new(
+                                "Pilih lokasi folder tujuan baru lalu klik Simpan & Pindahkan. Semua model yang sudah terunduh akan dipindahkan otomatis dan tertulis di file .conf (tab Config).",
+                            )
+                            .size(12.8)
+                            .color(pal.muted),
+                        );
+                        ui.add_space(6.0);
+                        ui.horizontal(|ui| {
+                            let input_w = (ui.available_width() - 250.0).max(180.0);
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.model_dir_draft)
+                                    .hint_text(&active_dir)
+                                    .margin(egui::Margin::symmetric(10.0, 6.0))
+                                    .desired_width(input_w),
+                            );
+                            if ghost_button(ui, &pal, "Browse").clicked() {
+                                let init = if self.model_dir_draft.trim().is_empty() {
+                                    active_dir.clone()
+                                } else {
+                                    self.model_dir_draft.clone()
+                                };
+                                if let Some(picked) =
+                                    crate::infra::os_open::browse_folder_native(&init)
+                                {
+                                    self.model_dir_draft = picked;
+                                }
+                            }
+                            if primary_button(ui, &pal, "Simpan & Pindahkan", 156.0).clicked() {
+                                acts.push(Act::MoveModelsDir(idx, self.model_dir_draft.clone()));
+                            }
+                        });
+                    });
+                ui.add_space(10.0);
+
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
                         ui.label(
@@ -583,13 +642,24 @@ impl App {
                                 .color(pal.text),
                         );
                         let sub = if s.id == "llamacpp" {
-                            "Each row is a GGUF file name. Place your .gguf files in the models folder configured in Settings; RustEnv does not download weights."
+                            format!(
+                                "Otomatis mendeteksi file .gguf di {}. Klik Mark untuk memverifikasi atau mengunduh otomatis.",
+                                active_dir
+                            )
                         } else {
-                            "Run `ollama pull <model>` in a terminal to fetch weights. Marked models appear in the AI Chat selector."
+                            format!(
+                                "Otomatis mendeteksi model di {}. Klik Mark untuk memverifikasi atau menjalankan `ollama pull`.",
+                                active_dir
+                            )
                         };
                         ui.label(RichText::new(sub).size(13.5).color(pal.muted));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ghost_button(ui, &pal, "Scan Models").clicked() {
+                            self.sync_models_from_disk();
+                            self.toast("Folder models dipindai ulang");
+                        }
+                        ui.add_space(6.0);
                         let here = s.models.iter().filter(|m| m.installed).count();
                         pill(
                             ui,
@@ -655,6 +725,9 @@ impl App {
             if t == 2 && self.cfg_for != Some(idx) {
                 self.cfg_draft = self.services[idx].config.clone();
                 self.cfg_for = Some(idx);
+            } else if t == 4 {
+                self.model_dir_for = None;
+                self.sync_models_from_disk();
             }
         }
         for a in acts {

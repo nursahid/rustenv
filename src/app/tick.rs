@@ -576,5 +576,45 @@ impl App {
                 }
             }
         }
+        // 17. Poll background AI model download progress (llama.cpp GGUF / ollama pull).
+        while let Ok(ev) = self.model_pull_rx.try_recv() {
+            if let Some(svc) = self.services.iter_mut().find(|s| s.id == ev.svc_id) {
+                if let Some(m) = svc
+                    .models
+                    .iter_mut()
+                    .find(|m| m.name.eq_ignore_ascii_case(&ev.model_name))
+                {
+                    m.progress = ev.progress;
+                    if let Some(ref res) = ev.done {
+                        m.pulling = false;
+                        match res {
+                            Ok(msg) => {
+                                m.installed = true;
+                                m.progress = 1.0;
+                                svc.log.push(format!("[{}] info  {}", clock_now(), msg));
+                            }
+                            Err(err) => {
+                                m.installed = false;
+                                m.progress = 0.0;
+                                svc.log.push(format!("[{}] error {}", clock_now(), err));
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(res) = ev.done {
+                match res {
+                    Ok(msg) => {
+                        self.add_app_log(LogLevel::Info, &msg);
+                        self.toast_with(crate::app::ToastKind::Success, &msg);
+                        self.sync_models_from_disk();
+                    }
+                    Err(err) => {
+                        self.add_app_log(LogLevel::Error, &err);
+                        self.toast_with(crate::app::ToastKind::Error, &err);
+                    }
+                }
+            }
+        }
     }
 }

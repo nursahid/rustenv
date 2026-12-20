@@ -1,0 +1,22 @@
+# Salin ke /etc/systemd/system/rust-automator.service, sesuaikan path & user, lalu:
+#   sudo systemctl daemon-reload && sudo systemctl enable --now rust-automator
+[Unit]
+Description=Rust AI Automation Engine
+After=network-online.target ollama.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=automator
+WorkingDirectory=/opt/rust-automator
+ExecStart=/opt/rust-automator/rust-automator serve
+Restart=on-failure
+RestartSec=5
+EnvironmentFile=-/opt/rust-automator/.env
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/rust-automator
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

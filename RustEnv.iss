@@ -14,11 +14,13 @@
 ; file, named RustEnv-Setup-<version>.exe.
 
 #define MyAppName "RustEnv"
-#define MyAppVersion "0.2.21"
+#define MyAppVersion "0.2.23"
 #define MyAppPublisher "Nur Sahid, S.P, M.Kom."
 #define MyAppExeName "rustenv.exe"
 #ifdef BundleAll
   #define MyInstallerSuffix "-full"
+#elif defined(PrivateBuild)
+  #define MyInstallerSuffix "-private"
 #elif defined(WebStackBundle)
   #define MyInstallerSuffix "-nginx-php-mysql"
 #else
@@ -81,6 +83,9 @@ Name: "{app}\database"
 Name: "{app}\apps\rustminer\bin"
 Name: "{app}\apps\rust-automator\bin"
 Name: "{app}\apps\rust-automator\config"
+#ifdef PrivateBuild
+Name: "{app}\apps\rust-visual-automator\bin"
+#endif
 Name: "{app}\models\ollama"
 Name: "{app}\models\llamacpp"
 Name: "{app}\n8n-templates"
@@ -110,6 +115,10 @@ Source: "apps\rustminer\bin\*"; DestDir: "{app}\apps\rustminer\bin"; Flags: igno
 Source: "www\*"; DestDir: "{app}\www"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
 Source: "apps\rust-automator\bin\*"; DestDir: "{app}\apps\rust-automator\bin"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "apps\rust-automator\config\*"; DestDir: "{app}\apps\rust-automator\config"; Flags: ignoreversion recursesubdirs createallsubdirs skipifsourcedoesntexist
+#ifdef PrivateBuild
+; Private personal build only: never included in public installers!
+Source: "apps\rust-visual-automator\bin\*"; DestDir: "{app}\apps\rust-visual-automator\bin"; Flags: ignoreversion skipifsourcedoesntexist
+#endif
 Source: "templates\n8n\*"; DestDir: "{app}\n8n-templates"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; The plain-text note that sits beside the installer, kept with the installed

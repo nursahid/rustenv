@@ -68,6 +68,45 @@ impl RustAutomatorManager {
         None
     }
 
+    pub fn visual_bundled_exe_path() -> PathBuf {
+        let name = if cfg!(windows) {
+            "rust-visual-automator.exe"
+        } else {
+            "rust-visual-automator"
+        };
+        crate::model::apps_dir()
+            .join("rust-visual-automator")
+            .join("bin")
+            .join(name)
+    }
+
+    pub fn find_visual_exe() -> Option<PathBuf> {
+        let bundled = Self::visual_bundled_exe_path();
+        if bundled.is_file() {
+            return Some(bundled);
+        }
+        None
+    }
+
+    pub fn launch_visual(&mut self) -> Result<(), String> {
+        let exe = Self::find_visual_exe().ok_or_else(|| {
+            format!(
+                "rust-visual-automator.exe not found in {}",
+                Self::visual_bundled_exe_path().display()
+            )
+        })?;
+        let mut cmd = Command::new(&exe);
+        if let Some(dir) = exe.parent() {
+            cmd.current_dir(dir);
+        }
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        cmd.spawn()
+            .map(|_| ())
+            .map_err(|e| format!("failed to launch Rust Visual Automator: {}", e))
+    }
+
     pub fn is_running(&mut self) -> bool {
         if let Some(c) = self.child.as_mut() {
             if c.try_wait().ok().flatten().is_none() {
