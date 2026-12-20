@@ -5,20 +5,35 @@
 use crate::app::App;
 use crate::bins;
 use crate::infra::flutter::{self, DoctorStatus};
-use crate::model::{Pal, Service};
+use crate::model::{Pal, Service, SvcState};
 use crate::ui::widgets::{ghost_button, pill, primary_button};
 use eframe::egui::{self, Align, Align2, Color32, FontId, Layout, RichText, Rounding, Sense, Stroke, Vec2};
 
 impl App {
+    pub fn active_rustenv_java_home(&self) -> Option<std::path::PathBuf> {
+        let java_svc = self.services.iter().find(|sv| sv.id == "java")?;
+        if !matches!(java_svc.state, SvcState::Running | SvcState::Starting) {
+            return None;
+        }
+        let exe = bins::program_path(java_svc);
+        if !exe.is_file() {
+            return None;
+        }
+        exe.parent()
+            .and_then(|d| d.parent())
+            .map(|p| p.to_path_buf())
+    }
+
     pub fn trigger_flutter_scan(&mut self, s: &Service) {
         if self.flutter_scan_rx.is_some() {
             return;
         }
         let exe = bins::program_path(s);
+        let java_home = self.active_rustenv_java_home();
         let (tx, rx) = std::sync::mpsc::channel();
         self.flutter_scan_rx = Some(rx);
         std::thread::spawn(move || {
-            let info = flutter::scan_flutter_info(&exe);
+            let info = flutter::scan_flutter_info(&exe, java_home.as_deref());
             let _ = tx.send(info);
         });
     }
@@ -29,6 +44,7 @@ impl App {
             return;
         }
         let exe = bins::program_path(s);
+        let java_home = self.active_rustenv_java_home();
         let prog = program.to_string();
         let arg_vec: Vec<String> = args.iter().map(|a| (*a).to_string()).collect();
         self.flutter_cmd_busy = true;
@@ -36,7 +52,7 @@ impl App {
         let (tx, rx) = std::sync::mpsc::channel();
         self.flutter_cmd_rx = Some(rx);
         std::thread::spawn(move || {
-            let out = flutter::run_flutter_command(&exe, &prog, &arg_vec);
+            let out = flutter::run_flutter_command(&exe, &prog, &arg_vec, java_home.as_deref());
             let _ = tx.send(out);
         });
     }
@@ -47,13 +63,14 @@ impl App {
             return;
         }
         let exe = bins::program_path(s);
+        let java_home = self.active_rustenv_java_home();
         self.flutter_cmd_busy = true;
         self.flutter_console =
             "=== Running Flutter Auto-Fix (SDK, Dart, Channel & ADB)... ===\n".to_string();
         let (tx, rx) = std::sync::mpsc::channel();
         self.flutter_cmd_rx = Some(rx);
         std::thread::spawn(move || {
-            let out = flutter::run_flutter_fix(&exe);
+            let out = flutter::run_flutter_fix(&exe, java_home.as_deref());
             let _ = tx.send(out);
         });
     }
@@ -64,7 +81,10 @@ impl App {
             self.trigger_flutter_scan(s);
         }
 
-        let info = self.flutter_info.clone();
+        let mut info = self.flutter_info.clone();
+        if let Some(jh) = self.active_rustenv_java_home() {
+            info.java_home = jh.display().to_string();
+        }
         if !self.flutter_env_loaded && info.scanned {
             let clean = |v: &str| if v == "—" { String::new() } else { v.to_string() };
             self.flutter_env_draft = [

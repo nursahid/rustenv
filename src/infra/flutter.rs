@@ -76,10 +76,13 @@ pub fn resolve_flutter_exe(configured: &Path) -> (Option<PathBuf>, String) {
     (None, "Not found".to_string())
 }
 
-fn run_hidden(exe: &Path, args: &[&str]) -> Option<String> {
+fn run_hidden(exe: &Path, args: &[&str], java_home_override: Option<&Path>) -> Option<String> {
     let mut extra = Vec::new();
     if let Some(dir) = exe.parent() {
         extra.push(dir.to_path_buf());
+    }
+    if let Some(jh) = java_home_override {
+        extra.push(jh.join("bin"));
     }
     let mut cmd = if cfg!(windows)
         && exe
@@ -98,6 +101,9 @@ fn run_hidden(exe: &Path, args: &[&str]) -> Option<String> {
     } else {
         Command::new(exe)
     };
+    if let Some(jh) = java_home_override {
+        cmd.env("JAVA_HOME", jh);
+    }
     #[cfg(windows)]
     cmd.env("PATH", crate::infra::env_path::enriched_windows_path(&extra));
     cmd.args(args).stdin(Stdio::null());
@@ -116,7 +122,12 @@ fn run_hidden(exe: &Path, args: &[&str]) -> Option<String> {
 }
 
 /// Run a Flutter or Dart command from Command Center and return formatted console output.
-pub fn run_flutter_command(configured_exe: &Path, program: &str, args: &[String]) -> String {
+pub fn run_flutter_command(
+    configured_exe: &Path,
+    program: &str,
+    args: &[String],
+    rustenv_java_home: Option<&Path>,
+) -> String {
     let (exe_opt, _) = resolve_flutter_exe(configured_exe);
     let target_exe = if program.eq_ignore_ascii_case("dart") {
         exe_opt
@@ -136,7 +147,7 @@ pub fn run_flutter_command(configured_exe: &Path, program: &str, args: &[String]
 
     let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
     let header = format!("$ {} {}\n", program, args.join(" "));
-    match run_hidden(&exe, &arg_refs) {
+    match run_hidden(&exe, &arg_refs, rustenv_java_home) {
         Some(output) if !output.trim().is_empty() => format!("{}{}", header, output),
         Some(_) => format!("{}(completed with no output)\n", header),
         None => format!("{}Error: failed to execute {}\n", header, exe.display()),
@@ -144,12 +155,16 @@ pub fn run_flutter_command(configured_exe: &Path, program: &str, args: &[String]
 }
 
 /// Inspect Flutter SDK details, environment variables, ADB devices, and `flutter doctor`.
-pub fn scan_flutter_info(configured_exe: &Path) -> FlutterInfo {
+/// When RustEnv's own Java service is active, `JAVA_HOME` is pointed to `rustenv_java_home`.
+pub fn scan_flutter_info(configured_exe: &Path, rustenv_java_home: Option<&Path>) -> FlutterInfo {
+    let java_home = rustenv_java_home
+        .map(|p| p.display().to_string())
+        .unwrap_or_else(|| env_or_dash("JAVA_HOME"));
     let mut info = FlutterInfo {
         scanned: true,
         android_home: env_or_dash("ANDROID_HOME"),
         android_sdk_root: env_or_dash("ANDROID_SDK_ROOT"),
-        java_home: env_or_dash("JAVA_HOME"),
+        java_home,
         flutter_root: env_or_dash("FLUTTER_ROOT"),
         build_date: "—".to_string(),
         ..Default::default()
@@ -160,7 +175,7 @@ pub fn scan_flutter_info(configured_exe: &Path) -> FlutterInfo {
 
     if let Some(exe) = exe_opt {
         info.binary = exe.display().to_string();
-        if let Some(ver_out) = run_hidden(&exe, &["--version"]) {
+        if let Some(ver_out) = run_hidden(&exe, &["--version"], rustenv_java_home) {
             parse_flutter_version(&ver_out, &mut info);
         }
         // Fallback: read cached SDK metadata directly from disk if `--version` missed any field.
@@ -180,7 +195,7 @@ pub fn scan_flutter_info(configured_exe: &Path) -> FlutterInfo {
                 fill_from_sdk_files(&root, &mut info);
             }
         }
-        if let Some(doc_out) = run_hidden(&exe, &["doctor"]) {
+        if let Some(doc_out) = run_hidden(&exe, &["doctor"], rustenv_java_home) {
             parse_doctor_output(&doc_out, &mut info);
         }
     } else {
@@ -300,7 +315,7 @@ fn inspect_adb(android_home: &str, android_sdk_root: &str) -> (bool, usize, Stri
         return (false, 0, String::new());
     };
     let adb_path = adb.display().to_string();
-    let Some(out) = run_hidden(&adb, &["devices"]) else {
+    let Some(out) = run_hidden(&adb, &["devices"], None) else {
         return (false, 0, adb_path);
     };
     let count = out
@@ -316,8 +331,14 @@ fn inspect_adb(android_home: &str, android_sdk_root: &str) -> (bool, usize, Stri
 
 /// Auto-fix Flutter PATH, SDK metadata (Dart / Channel), and ADB server status.
 /// Returns a human-readable diagnostic log for the Console Output panel.
-pub fn run_flutter_fix(configured_exe: &Path) -> String {
+pub fn run_flutter_fix(configured_exe: &Path, rustenv_java_home: Option<&Path>) -> String {
     let mut log = String::from("=== RustEnv Flutter Auto-Fix (SDK, Dart, Channel & ADB) ===\n");
+
+    if let Some(jh) = rustenv_java_home {
+        let jh_str = jh.display().to_string();
+        let _ = crate::infra::env_path::set_user_env_var("JAVA_HOME", &jh_str);
+        log.push_str(&format!("[FIX] Active RustEnv Java detected — JAVA_HOME = {}\n", jh_str));
+    }
 
     // 1. Check Flutter executable & auto-set FLUTTER_ROOT if empty
     let (exe_opt, src) = resolve_flutter_exe(configured_exe);
@@ -353,7 +374,7 @@ pub fn run_flutter_fix(configured_exe: &Path) -> String {
     // 3. Verify Flutter / Dart / Channel via `flutter --version`
     if let Some(ref exe) = exe_opt {
         log.push_str("\n$ flutter --version\n");
-        if let Some(ver_out) = run_hidden(exe, &["--version"]) {
+        if let Some(ver_out) = run_hidden(exe, &["--version"], rustenv_java_home) {
             log.push_str(&ver_out);
             if !ver_out.ends_with('\n') {
                 log.push('\n');
@@ -362,7 +383,7 @@ pub fn run_flutter_fix(configured_exe: &Path) -> String {
             parse_flutter_version(&ver_out, &mut probe);
             if probe.channel.is_empty() || probe.channel.eq_ignore_ascii_case("unknown") {
                 log.push_str("\n[FIX] Channel missing/unknown — switching to stable channel...\n$ flutter channel stable\n");
-                if let Some(ch_out) = run_hidden(exe, &["channel", "stable"]) {
+                if let Some(ch_out) = run_hidden(exe, &["channel", "stable"], rustenv_java_home) {
                     log.push_str(&ch_out);
                     if !ch_out.ends_with('\n') {
                         log.push('\n');
@@ -388,8 +409,8 @@ pub fn run_flutter_fix(configured_exe: &Path) -> String {
             }
         }
         log.push_str("$ adb kill-server && adb start-server && adb devices\n");
-        let _ = run_hidden(&adb, &["kill-server"]);
-        if let Some(start_out) = run_hidden(&adb, &["start-server"]) {
+        let _ = run_hidden(&adb, &["kill-server"], None);
+        if let Some(start_out) = run_hidden(&adb, &["start-server"], None) {
             if !start_out.trim().is_empty() {
                 log.push_str(&start_out);
                 if !start_out.ends_with('\n') {
@@ -397,7 +418,7 @@ pub fn run_flutter_fix(configured_exe: &Path) -> String {
                 }
             }
         }
-        if let Some(dev_out) = run_hidden(&adb, &["devices", "-l"]) {
+        if let Some(dev_out) = run_hidden(&adb, &["devices", "-l"], None) {
             log.push_str(&dev_out);
             if !dev_out.ends_with('\n') {
                 log.push('\n');
@@ -410,7 +431,7 @@ pub fn run_flutter_fix(configured_exe: &Path) -> String {
     // 5. List Flutter devices & emulators
     if let Some(ref exe) = exe_opt {
         log.push_str("\n$ flutter devices\n");
-        if let Some(dev_out) = run_hidden(exe, &["devices"]) {
+        if let Some(dev_out) = run_hidden(exe, &["devices"], rustenv_java_home) {
             log.push_str(&dev_out);
             if !dev_out.ends_with('\n') {
                 log.push('\n');

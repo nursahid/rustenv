@@ -15,6 +15,13 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.14
+- **Perbaikan Startup `Ruby` (Windows SxS `os error 14001`)**: Installer dan *pre-start self-heal* kini ikut menyalin folder `ruby_builtin_dlls/`, file `.manifest`, serta `lib/` ke `binary/ruby/` agar `ruby.exe` dapat berjalan tanpa error *side-by-side configuration is incorrect*.
+- **Perbaikan Startup `.NET` (`host\fxr`)**: Installer kini menyalin `host/`, `shared/`, dan `sdk/` ke `binary/dotnet/bin/`, serta *pre-start* otomatis melengkapi `host/fxr` dan menyetel `DOTNET_ROOT` bila belum ada.
+- **`JAVA_HOME` Otomatis ke RustEnv di Flutter**: Ketika layanan **Java** pada RustEnv aktif, panel **Environment** dan perintah **Flutter** (`flutter doctor`, `Command Center`, `Fix SDK & ADB`) otomatis mengarahkan `JAVA_HOME` ke JDK bawaan RustEnv (`binary/java`).
+- **Perbaikan Instalasi `Memcached`**: Dialihkan dari `winget` (`Memcached.Memcached`) ke arsip portabel native Windows x64 resmi **Memcached 1.6.45** (`ServBay/Memcached-Windows-Portable`) beserta argumen default `-l 127.0.0.1 -p 11211`.
+- **Perbaikan Instalasi & Startup `RabbitMQ` (`ERLANG_HOME`)**: Instalasi RabbitMQ kini otomatis mengunduh **Erlang/OTP portabel** (`erlang/otp` `otp_win64_*.zip` ke `binary/erlang/`) bila Erlang belum tersedia, dan `ProcessManager` otomatis menyetel `ERLANG_HOME`, `PATH`, `RABBITMQ_BASE` (`database/rabbitmq-data`), dan `RABBITMQ_NODENAME`.
+
 ### v0.2.13
 - **Mode `Edit` Ringkas pada Kartu `Environment` Flutter**: Kartu **Environment** kini tampil seragam (lebar identik dengan **SDK Details** & **Doctor Snapshot**) dengan tombol **Edit**. Saat diklik, form berubah menjadi input + tombol **Browse** folder Explorer serta **Save** / **Cancel**, dan menampilkan alert **Toastr** konfirmasi (*"Environment Flutter berhasil diubah"*) saat disimpan.
 - **Perbaikan Startup Flutter (`WHERE` & `git` di PATH)**: Menambahkan `enriched_windows_path` (`C:\Windows\System32`, PowerShell, `Git\cmd`, `FLUTTER_ROOT\bin`, `ANDROID_HOME\platform-tools`, `JAVA_HOME\bin`) untuk `ProcessManager` dan runner Flutter serta menangani Flutter sebagai *CLI toolchain* (`flutter --version`), menyelesaikan error `'WHERE' is not recognized` dan `Unable to find git in your PATH`.

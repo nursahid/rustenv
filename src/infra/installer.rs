@@ -186,8 +186,8 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
             repo: "redis-windows/redis-windows",
             asset_contains: "Windows-x64-msys2.zip",
         }),
-        "memcached" => Some(InstallSource::Winget {
-            pkg_id: "Memcached.Memcached",
+        "memcached" => Some(InstallSource::PortableZip {
+            url: "https://github.com/ServBay/Memcached-Windows-Portable/releases/download/memcached-1.6.45-win-x64/memcached-1.6.45-win64-mingw.zip",
         }),
         "rabbitmq" => Some(InstallSource::GitHubZip {
             repo: "rabbitmq/rabbitmq-server",
@@ -539,7 +539,19 @@ fn run_install(
                 pct: Some(0.15),
             });
             let url = resolve_github_zip_url(repo, asset_contains, proxy)?;
-            install_portable_zip(svc_id, exe_name, &url, target_bin_dir, proxy, tx)
+            let installed = install_portable_zip(svc_id, exe_name, &url, target_bin_dir, proxy, tx)?;
+            if svc_id == "rabbitmq" && crate::infra::process::find_erlang_home().is_none() {
+                let _ = tx.send(InstallEvent::Progress {
+                    svc_id: svc_id.to_string(),
+                    msg: "Erlang/OTP not found — installing portable Erlang/OTP…".to_string(),
+                    pct: Some(0.76),
+                });
+                let erl_bin = crate::model::binary_dir().join("erlang").join("bin");
+                let _ = std::fs::create_dir_all(&erl_bin);
+                let erl_url = resolve_github_zip_url("erlang/otp", "otp_win64_", proxy)?;
+                install_portable_zip("erlang", "erl.exe", &erl_url, &erl_bin, proxy, tx)?;
+            }
+            Ok(installed)
         }
         InstallSource::RustupInit => {
             let _ = tx.send(InstallEvent::Progress {
@@ -682,6 +694,10 @@ fn run_install(
                 link_into_bin_dir(&found, target_bin_dir, exe_name)?;
                 if svc_id == "mariadb" {
                     copy_mariadb_extras(&found, target_bin_dir);
+                } else if svc_id == "ruby" {
+                    copy_ruby_extras(&found, target_bin_dir);
+                } else if svc_id == "dotnet" {
+                    copy_dotnet_extras(&found, target_bin_dir);
                 }
                 Ok(dest_exe)
             } else {
@@ -878,9 +894,12 @@ fn install_portable_zip(
          if (-not $found) {{ throw 'Executable {exe} not found inside archive' }}; \
          Copy-Item -Path (Join-Path $found.DirectoryName '*') -Destination '{dst}' -Recurse -Force; \
          if (-not (Test-Path (Join-Path '{dst}' '{exe}')) -and (Test-Path (Join-Path '{dst}' $found.Name))) {{ Copy-Item -Path (Join-Path '{dst}' $found.Name) -Destination (Join-Path '{dst}' '{exe}') -Force }}; \
-         foreach ($sub in @('share','lib','pkg','src','conf','modules','htdocs','icons','error','cgi-bin','misc')) {{ \
+         foreach ($sub in @('share','lib','pkg','src','conf','modules','htdocs','icons','error','cgi-bin','misc','releases','etc','plugins','escript')) {{ \
              $pSub = Join-Path (Split-Path $found.DirectoryName -Parent) $sub; \
              if (Test-Path $pSub) {{ Copy-Item -Path $pSub -Destination '{root}' -Recurse -Force }}; \
+         }}; \
+         Get-ChildItem -Path (Split-Path $found.DirectoryName -Parent) -Filter 'erts-*' -Directory -ErrorAction SilentlyContinue | ForEach-Object {{ \
+             Copy-Item -Path $_.FullName -Destination '{root}' -Recurse -Force \
          }}; \
          foreach ($rf in @('VERSION','go.env')) {{ \
              $pFile = Join-Path (Split-Path $found.DirectoryName -Parent) $rf; \
@@ -1139,11 +1158,11 @@ fn link_into_bin_dir(installed: &Path, target_bin_dir: &Path, exe_name: &str) ->
                 if !p.is_file() {
                     continue;
                 }
-                let is_dll = p
+                let is_runtime = p
                     .extension()
-                    .map(|e| e.eq_ignore_ascii_case("dll"))
+                    .map(|e| e.eq_ignore_ascii_case("dll") || e.eq_ignore_ascii_case("manifest"))
                     .unwrap_or(false);
-                if is_dll {
+                if is_runtime {
                     if let Some(fname) = p.file_name() {
                         let dst_dll = target_bin_dir.join(fname);
                         if !dst_dll.exists() {
@@ -1153,8 +1172,38 @@ fn link_into_bin_dir(installed: &Path, target_bin_dir: &Path, exe_name: &str) ->
                 }
             }
         }
+        let sxs_dir = src_dir.join("ruby_builtin_dlls");
+        if sxs_dir.is_dir() {
+            let _ = copy_dir_recursive(&sxs_dir, &target_bin_dir.join("ruby_builtin_dlls"));
+        }
     }
     Ok(())
+}
+
+/// Copy Ruby's `ruby_builtin_dlls` (required for Windows SxS manifest) and `../lib`.
+fn copy_ruby_extras(installed_exe: &Path, target_bin_dir: &Path) {
+    let Some(src_bin) = installed_exe.parent() else { return };
+    let sxs = src_bin.join("ruby_builtin_dlls");
+    if sxs.is_dir() {
+        let _ = copy_dir_recursive(&sxs, &target_bin_dir.join("ruby_builtin_dlls"));
+    }
+    if let (Some(src_root), Some(dst_root)) = (src_bin.parent(), target_bin_dir.parent()) {
+        let src_lib = src_root.join("lib");
+        if src_lib.is_dir() {
+            let _ = copy_dir_recursive(&src_lib, &dst_root.join("lib"));
+        }
+    }
+}
+
+/// Copy .NET's `host/` directory next to `dotnet.exe` so `host\fxr\*\hostfxr.dll` loads cleanly.
+fn copy_dotnet_extras(installed_exe: &Path, target_bin_dir: &Path) {
+    let Some(src_dir) = installed_exe.parent() else { return };
+    for sub in ["host", "shared", "sdk"] {
+        let src = src_dir.join(sub);
+        if src.is_dir() {
+            let _ = copy_dir_recursive(&src, &target_bin_dir.join(sub));
+        }
+    }
 }
 
 /// Copy `mariadb-install-db.exe` and `../share/` alongside `mariadbd.exe` so

@@ -584,6 +584,18 @@ impl App {
                 self.services[i].since = since;
                 self.services[i].pid = real_pid;
                 self.services[i].restart_pending = false;
+                if svc_clone.id == "java" {
+                    if let Some(java_root) =
+                        bins::program_path(&svc_clone).parent().and_then(|d| d.parent())
+                    {
+                        std::env::set_var("JAVA_HOME", java_root);
+                    }
+                    if self.flutter_info.scanned {
+                        if let Some(fl) = self.services.iter().find(|s| s.id == "flutter").cloned() {
+                            self.trigger_flutter_scan(&fl);
+                        }
+                    }
+                }
                 self.services[i].log.push(format!(
                     "[{}] info  Launched {} (pid {})",
                     clock_now(),

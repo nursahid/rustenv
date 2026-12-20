@@ -108,10 +108,17 @@ impl ProcessManager {
         // and mark the toolchain active until Stopped.
         if is_cli_toolchain(s) {
             let ver_arg = if s.id == "golang" { "version" } else { "--version" };
+            if s.id == "ruby" {
+                ensure_ruby_sxs_runtime(&exe);
+            }
             let mut cmd = build_base_command(&exe);
             if s.id == "golang" {
                 if let Some(svc_root) = exe.parent().and_then(|d| d.parent()) {
                     cmd.env("GOROOT", svc_root);
+                }
+            } else if s.id == "dotnet" {
+                if let Some(sys_root) = ensure_dotnet_host_runtime(&exe) {
+                    cmd.env("DOTNET_ROOT", sys_root);
                 }
             }
             cmd.arg(ver_arg).stdin(Stdio::null());
@@ -153,6 +160,13 @@ impl ProcessManager {
 
         // Service-specific pre-start setup (MariaDB datadir init, Nginx conf/logs/temp).
         prepare_service_runtime(s, &exe)?;
+
+        if s.id == "rabbitmq" && find_erlang_home().is_none() {
+            return Err(
+                "ERLANG_HOME not found (erl.exe missing). Click Uninstall then Install on RabbitMQ to auto-install portable Erlang/OTP, or install Erlang/OTP."
+                    .to_string(),
+            );
+        }
 
         // On Windows, PostgreSQL refuses to run directly under an Administrator token.
         // Using PostgreSQL's own `pg_ctl.exe start` automatically drops Admin privileges
@@ -873,6 +887,20 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
                 ]);
             }
         }
+        "memcached" if s.port != 0 => {
+            cmd.args(["-l", "127.0.0.1", "-p", &s.port.to_string()]);
+        }
+        "rabbitmq" => {
+            let data_dir = crate::model::service_data_dir("rabbitmq");
+            let _ = std::fs::create_dir_all(&data_dir);
+            cmd.env("RABBITMQ_BASE", &data_dir);
+            cmd.env("RABBITMQ_NODENAME", "rabbit@localhost");
+            if let Some(erl_home) = find_erlang_home() {
+                cmd.env("ERLANG_HOME", &erl_home);
+                let extra = vec![erl_home.join("bin"), bin_dir.to_path_buf()];
+                cmd.env("PATH", crate::infra::env_path::enriched_windows_path(&extra));
+            }
+        }
         "llamacpp" if s.port != 0 => {
             if let Some(model_path) = find_llamacpp_gguf() {
                 cmd.arg("-m").arg(model_path);
@@ -890,6 +918,121 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
         }
         _ => {}
     }
+}
+
+/// Locate an Erlang/OTP installation root containing `bin/erl.exe` (or `bin/erl`).
+pub fn find_erlang_home() -> Option<PathBuf> {
+    let exe_name = if cfg!(windows) { "erl.exe" } else { "erl" };
+    let mut candidates: Vec<PathBuf> = vec![crate::model::binary_dir().join("erlang")];
+    if let Ok(env_home) = std::env::var("ERLANG_HOME") {
+        let t = env_home.trim();
+        if !t.is_empty() {
+            candidates.push(PathBuf::from(t));
+        }
+    }
+    #[cfg(windows)]
+    {
+        candidates.push(PathBuf::from(r"C:\Program Files\Erlang OTP"));
+        if let Ok(entries) = std::fs::read_dir(r"C:\Program Files") {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                        let low = name.to_ascii_lowercase();
+                        if low.starts_with("erl") {
+                            candidates.push(p);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    candidates
+        .into_iter()
+        .find(|dir| dir.join("bin").join(exe_name).is_file())
+}
+
+fn copy_tree_missing(src: &Path, dst: &Path) {
+    let _ = std::fs::create_dir_all(dst);
+    let Ok(entries) = std::fs::read_dir(src) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        let target = dst.join(entry.file_name());
+        if p.is_dir() {
+            copy_tree_missing(&p, &target);
+        } else if !target.exists() {
+            let _ = std::fs::copy(&p, &target);
+        }
+    }
+}
+
+/// Repair missing `ruby_builtin_dlls/` SxS manifest folder next to `ruby.exe`
+/// (prevents Windows `os error 14001: side-by-side configuration is incorrect`).
+fn ensure_ruby_sxs_runtime(exe: &Path) {
+    #[cfg(windows)]
+    {
+        let Some(bin_dir) = exe.parent() else { return };
+        if bin_dir.join("ruby_builtin_dlls").is_dir() {
+            return;
+        }
+        // Detect matching Ruby version from DLL or fall back to standard RubyInstaller dirs
+        let mut roots: Vec<PathBuf> = Vec::new();
+        if let Ok(entries) = std::fs::read_dir(r"C:\") {
+            for e in entries.flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
+                        if name.to_ascii_lowercase().starts_with("ruby") {
+                            roots.push(p);
+                        }
+                    }
+                }
+            }
+        }
+        // Prefer Ruby33 if x64-ucrt-ruby330.dll is present
+        let has_33 = bin_dir.join("x64-ucrt-ruby330.dll").is_file();
+        roots.sort_by_key(|p| {
+            let n = p.to_string_lossy().to_ascii_lowercase();
+            if has_33 && n.contains("33") { 0 } else { 1 }
+        });
+        for root in roots {
+            let src_sxs = root.join("bin").join("ruby_builtin_dlls");
+            if src_sxs.is_dir() {
+                copy_tree_missing(&src_sxs, &bin_dir.join("ruby_builtin_dlls"));
+                let src_lib = root.join("lib");
+                if let Some(svc_root) = bin_dir.parent() {
+                    if src_lib.is_dir() && !svc_root.join("lib").is_dir() {
+                        copy_tree_missing(&src_lib, &svc_root.join("lib"));
+                    }
+                }
+                break;
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = exe;
+}
+
+/// Ensure `host/fxr` exists next to `dotnet.exe` (copying lightweight `host/` from
+/// `C:\Program Files\dotnet` if needed) and return the `DOTNET_ROOT` containing `sdk/`.
+fn ensure_dotnet_host_runtime(exe: &Path) -> Option<PathBuf> {
+    let bin_dir = exe.parent()?;
+    if bin_dir.join("host").join("fxr").is_dir() && bin_dir.join("sdk").is_dir() {
+        return Some(bin_dir.to_path_buf());
+    }
+    #[cfg(windows)]
+    {
+        let sys_dotnet = PathBuf::from(r"C:\Program Files\dotnet");
+        if sys_dotnet.join("host").join("fxr").is_dir() {
+            if !bin_dir.join("host").join("fxr").is_dir() {
+                copy_tree_missing(&sys_dotnet.join("host"), &bin_dir.join("host"));
+            }
+            return Some(sys_dotnet);
+        }
+    }
+    None
 }
 
 fn find_llamacpp_gguf() -> Option<PathBuf> {
