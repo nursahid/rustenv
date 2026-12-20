@@ -15,6 +15,19 @@ Panel desktop untuk mengelola layanan pengembangan lokal — web server, basis d
 
 ## What's New?
 
+### v0.2.15
+- **Perbaikan Instalasi `DNS Server`, `FTP Server`, `MinIO (RustFS)`, `ZincSearch`, `Typesense`, `Podman`, & `Antigravity CLI`**:
+  - **DNS Server**: Menambahkan sumber instalasi otomatis portabel (`AdGuardHome` Windows x64 ZIP).
+  - **FTP Server**: Menambahkan sumber instalasi otomatis portabel (`SFTPGo` Windows x64 portable ZIP).
+  - **MinIO**: Dialihkan dari `dl.min.io` (*410 Gone*) ke **RustFS** (`rustfs/rustfs` Windows x64 ZIP, server S3-compatible *drop-in*).
+  - **ZincSearch**: Mendukung ekstraksi arsip `.tar.gz` via `tar.exe` bawaan Windows dan diarahkan ke rilis terbaru `zincsearch/zincsearch` (`windows_x86_64.tar.gz`).
+  - **Typesense**: Dialihkan ke *container launcher shim* (`typesense-server.cmd`) berbasis Docker/Podman dengan data di `database/typesense-data`.
+  - **Podman**: Pencarian `locate_installed_exe` kini memindai folder vendor bersarang seperti `C:\Program Files\RedHat\Podman\podman.exe`.
+  - **Antigravity CLI**: Menambahkan *shim* `agy.cmd` yang otomatis mendeteksi instalasi Google Antigravity lokal.
+- **Perbaikan `OpenCode` & `Codex CLI`**: Menyesuaikan executable Windows menjadi `opencode.cmd` dan `codex.cmd` agar sesuai hasil `npm install -g`.
+- **Perbaikan Startup `Elasticsearch`**: Ekstraksi ZIP kini menyertakan `jdk/` & `config/`, serta `ProcessManager` otomatis membuat `config/elasticsearch.yml` & `jvm.options` dan menyetel `ES_JAVA_HOME` ke JDK RustEnv (`binary/java`) bila `jdk/` bawaan tidak ada.
+- **Perbaikan Startup `GitHub Copilot CLI`**: Mengisolasi `LOCALAPPDATA` Copilot CLI ke `binary/copilotcli/cache` sehingga tidak gagal dengan `errno -4094` akibat NTFS junction rusak di `AppData\Local\copilot`.
+
 ### v0.2.14
 - **Perbaikan Startup `Ruby` (Windows SxS `os error 14001`)**: Installer dan *pre-start self-heal* kini ikut menyalin folder `ruby_builtin_dlls/`, file `.manifest`, serta `lib/` ke `binary/ruby/` agar `ruby.exe` dapat berjalan tanpa error *side-by-side configuration is incorrect*.
 - **Perbaikan Startup `.NET` (`host\fxr`)**: Installer kini menyalin `host/`, `shared/`, dan `sdk/` ke `binary/dotnet/bin/`, serta *pre-start* otomatis melengkapi `host/fxr` dan menyetel `DOTNET_ROOT` bila belum ada.

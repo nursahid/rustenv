@@ -630,7 +630,7 @@ pub fn default_services() -> Vec<Service> {
         }),
         svc(SvcDef {
             id: "typesense", name: "Typesense", group: Group::Search, glyph: "Ty",
-            accent: (0x2b, 0x8c, 0x9c), port: 8108, win_exe: "typesense-server.exe", unix_exe: "typesense-server",
+            accent: (0x2b, 0x8c, 0x9c), port: 8108, win_exe: "typesense-server.cmd", unix_exe: "typesense-server",
             vers: &["27.1"], current: 0,
             desc: "Typo tolerant search engine, single binary.",
         }),
@@ -696,19 +696,19 @@ pub fn default_services() -> Vec<Service> {
         }),
         svc(SvcDef {
             id: "antigravity", name: "Antigravity CLI", group: Group::AiCode, glyph: "Ag",
-            accent: (0x8f, 0x6b, 0xe8), port: 0, win_exe: "agy.exe", unix_exe: "agy",
+            accent: (0x8f, 0x6b, 0xe8), port: 0, win_exe: "agy.cmd", unix_exe: "agy",
             vers: &["0.4.1", "0.3.9"], current: 0,
             desc: "Agent style coding assistant driven from a terminal, with a config file per project.",
         }),
         svc(SvcDef {
             id: "opencode", name: "OpenCode", group: Group::AiCode, glyph: "Oc",
-            accent: (0x2f, 0xbf, 0xa8), port: 0, win_exe: "opencode.exe", unix_exe: "opencode",
+            accent: (0x2f, 0xbf, 0xa8), port: 0, win_exe: "opencode.cmd", unix_exe: "opencode",
             vers: &["0.9.4", "0.9.0"], current: 0,
             desc: "Open source coding agent that can point at a local model instead of a hosted one.",
         }),
         svc(SvcDef {
             id: "codex", name: "Codex CLI", group: Group::AiCode, glyph: "Cx",
-            accent: (0x3d, 0x8b, 0xf0), port: 0, win_exe: "codex.exe", unix_exe: "codex",
+            accent: (0x3d, 0x8b, 0xf0), port: 0, win_exe: "codex.cmd", unix_exe: "codex",
             vers: &["0.2.0", "0.1.8"], current: 0,
             desc: "Command line coding agent that reads the project, edits files and runs commands.",
         }),

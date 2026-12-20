@@ -98,14 +98,30 @@ pub enum InstallSource {
     },
     /// Download official `rustup-init.exe` and run it silently (`-y --no-modify-path`).
     RustupInit,
+    /// Create a Docker/Podman launcher shim for Linux-only servers (e.g. Typesense).
+    DockerShim {
+        image: &'static str,
+        container_args: &'static str,
+    },
+    /// Register locally installed Antigravity CLI as `agy.cmd`.
+    AntigravityShim,
 }
 
 /// Official installation source for each service id.
 pub fn source_for(id: &str) -> Option<InstallSource> {
     match id {
         // Direct single binaries & portable ZIPs (land directly inside `<bins_dir>/<id>/bin/`)
-        "minio" => Some(InstallSource::DirectExe {
-            url: "https://dl.min.io/server/minio/release/windows-amd64/minio.exe",
+        "minio" => Some(InstallSource::GitHubZip {
+            repo: "rustfs/rustfs",
+            asset_contains: "windows-x86_64",
+        }),
+        "dns" => Some(InstallSource::GitHubZip {
+            repo: "AdguardTeam/AdGuardHome",
+            asset_contains: "windows_amd64.zip",
+        }),
+        "ftpsrv" => Some(InstallSource::GitHubZip {
+            repo: "drakkan/sftpgo",
+            asset_contains: "windows_portable.zip",
         }),
         "cloudflared" => Some(InstallSource::DirectExe {
             url: "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe",
@@ -196,11 +212,13 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
         "elasticsearch" => Some(InstallSource::PortableZip {
             url: "https://artifacts.elastic.co/downloads/elasticsearch/elasticsearch-8.17.1-windows-x86_64.zip",
         }),
-        "typesense" => Some(InstallSource::Winget {
-            pkg_id: "Typesense.Typesense",
+        "typesense" => Some(InstallSource::DockerShim {
+            image: "typesense/typesense:27.1",
+            container_args: "--data-dir /data --api-key=rustenv-dev-key --enable-cors",
         }),
-        "zincsearch" => Some(InstallSource::PortableZip {
-            url: "https://github.com/zincsearch/zincsearch/releases/latest/download/zincsearch_0.4.10_windows_x86_64.zip",
+        "zincsearch" => Some(InstallSource::GitHubZip {
+            repo: "zincsearch/zincsearch",
+            asset_contains: "windows_x86_64.tar.gz",
         }),
         "ollama" => Some(InstallSource::PortableZip {
             url: "https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip",
@@ -222,6 +240,7 @@ pub fn source_for(id: &str) -> Option<InstallSource> {
         "copilotcli" => Some(InstallSource::NpmGlobal {
             pkg: "@github/copilot",
         }),
+        "antigravity" => Some(InstallSource::AntigravityShim),
         "opencode" => Some(InstallSource::NpmGlobal { pkg: "opencode-ai" }),
         "codex" => Some(InstallSource::NpmGlobal {
             pkg: "@openai/codex",
@@ -297,6 +316,8 @@ pub fn source_label(id: &str) -> &'static str {
         Some(InstallSource::NpmGlobal { .. }) => "npm package (auto Node.js)",
         Some(InstallSource::PipOrScript { .. }) => "pip / official installer",
         Some(InstallSource::RustupInit) => "official rustup installer (silent)",
+        Some(InstallSource::DockerShim { .. }) => "Docker / Podman launcher shim",
+        Some(InstallSource::AntigravityShim) => "Antigravity CLI shim",
         None => "manual placement",
     }
 }
@@ -854,6 +875,89 @@ fn run_install(
                 ))
             }
         }
+        InstallSource::DockerShim {
+            image,
+            container_args,
+        } => {
+            let _ = tx.send(InstallEvent::Progress {
+                svc_id: svc_id.to_string(),
+                msg: format!("Creating {} container launcher shim…", svc_id),
+                pct: Some(0.60),
+            });
+            let data_dir = crate::model::service_data_dir(svc_id);
+            let _ = std::fs::create_dir_all(&data_dir);
+            let script = format!(
+                "@echo off\r\n\
+                 setlocal\r\n\
+                 set \"DATA_DIR={data}\"\r\n\
+                 where docker >nul 2>&1 && (\r\n\
+                   docker run --rm -p 8108:8108 -v \"%DATA_DIR%:/data\" {image} {args}\r\n\
+                   exit /b %ERRORLEVEL%\r\n\
+                 )\r\n\
+                 where podman >nul 2>&1 && (\r\n\
+                   podman run --rm -p 8108:8108 -v \"%DATA_DIR%:/data\" {image} {args}\r\n\
+                   exit /b %ERRORLEVEL%\r\n\
+                 )\r\n\
+                 echo Typesense on Windows requires Docker or Podman. Install Docker or Podman in RustEnv first.\r\n\
+                 exit /b 1\r\n",
+                data = data_dir.display(),
+                image = image,
+                args = container_args,
+            );
+            std::fs::write(&dest_exe, script)
+                .map_err(|e| format!("failed to write {}: {}", dest_exe.display(), e))?;
+            Ok(dest_exe)
+        }
+        InstallSource::AntigravityShim => {
+            let _ = tx.send(InstallEvent::Progress {
+                svc_id: svc_id.to_string(),
+                msg: "Locating Antigravity CLI installation…".to_string(),
+                pct: Some(0.45),
+            });
+            let mut agy_target: Option<PathBuf> = None;
+            if let Ok(local) = std::env::var("LOCALAPPDATA") {
+                for rel in [
+                    PathBuf::from(&local)
+                        .join("Programs")
+                        .join("Antigravity")
+                        .join("bin")
+                        .join("antigravity.cmd"),
+                    PathBuf::from(&local)
+                        .join("Programs")
+                        .join("Antigravity")
+                        .join("Antigravity.exe"),
+                ] {
+                    if rel.is_file() {
+                        agy_target = Some(rel);
+                        break;
+                    }
+                }
+            }
+            if agy_target.is_none() {
+                agy_target = find_on_path("agy.exe")
+                    .or_else(|| find_on_path("antigravity.cmd"))
+                    .or_else(|| find_on_path("Antigravity.exe"));
+            }
+            let Some(target) = agy_target else {
+                return Err(
+                    "Antigravity is not installed on this computer. Install Google Antigravity first."
+                        .to_string(),
+                );
+            };
+            let shim = format!(
+                "@echo off\r\n\
+                 if \"%~1\"==\"--version\" (\r\n\
+                   echo Antigravity CLI ({})\r\n\
+                   exit /b 0\r\n\
+                 )\r\n\
+                 \"{}\" %*\r\n",
+                target.display(),
+                target.display()
+            );
+            std::fs::write(&dest_exe, shim)
+                .map_err(|e| format!("failed to write {}: {}", dest_exe.display(), e))?;
+            Ok(dest_exe)
+        }
     }
 }
 
@@ -871,7 +975,13 @@ fn install_portable_zip(
         msg: format!("Downloading {} portable ZIP…", svc_id),
         pct: Some(0.28),
     });
-    let tmp_zip = std::env::temp_dir().join(format!("rustenv-{}.zip", svc_id));
+    let is_tgz = url.to_ascii_lowercase().ends_with(".tar.gz")
+        || url.to_ascii_lowercase().ends_with(".tgz");
+    let tmp_zip = std::env::temp_dir().join(if is_tgz {
+        format!("rustenv-{}.tar.gz", svc_id)
+    } else {
+        format!("rustenv-{}.zip", svc_id)
+    });
     let tmp_dir = std::env::temp_dir().join(format!("rustenv-{}-extract", svc_id));
     let _ = std::fs::remove_file(&tmp_zip);
     let _ = std::fs::remove_dir_all(&tmp_dir);
@@ -885,16 +995,29 @@ fn install_portable_zip(
         pct: Some(0.68),
     });
     let svc_root = target_bin_dir.parent().unwrap_or(target_bin_dir);
+    let extract_stmt = if is_tgz {
+        format!(
+            "& 'C:\\Windows\\System32\\tar.exe' -xzf '{tmp_zip}' -C '{tmp_dir}'",
+            tmp_zip = tmp_zip.display().to_string().replace('\'', "''"),
+            tmp_dir = tmp_dir.display().to_string().replace('\'', "''"),
+        )
+    } else {
+        format!(
+            "Expand-Archive -Path '{tmp_zip}' -DestinationPath '{tmp_dir}' -Force",
+            tmp_zip = tmp_zip.display().to_string().replace('\'', "''"),
+            tmp_dir = tmp_dir.display().to_string().replace('\'', "''"),
+        )
+    };
     let ps = format!(
         "$ProgressPreference='SilentlyContinue'; \
          Unblock-File -Path '{tmp_zip}' -ErrorAction SilentlyContinue; \
-         Expand-Archive -Path '{tmp_zip}' -DestinationPath '{tmp_dir}' -Force; \
+         {extract_stmt}; \
          $found = Get-ChildItem -Path '{tmp_dir}' -Recurse -Filter '{exe}' -File | Select-Object -First 1; \
          if (-not $found) {{ $found = Get-ChildItem -Path '{tmp_dir}' -Recurse -Filter '*.exe' -File | Select-Object -First 1 }}; \
          if (-not $found) {{ throw 'Executable {exe} not found inside archive' }}; \
          Copy-Item -Path (Join-Path $found.DirectoryName '*') -Destination '{dst}' -Recurse -Force; \
          if (-not (Test-Path (Join-Path '{dst}' '{exe}')) -and (Test-Path (Join-Path '{dst}' $found.Name))) {{ Copy-Item -Path (Join-Path '{dst}' $found.Name) -Destination (Join-Path '{dst}' '{exe}') -Force }}; \
-         foreach ($sub in @('share','lib','pkg','src','conf','modules','htdocs','icons','error','cgi-bin','misc','releases','etc','plugins','escript')) {{ \
+         foreach ($sub in @('share','lib','pkg','src','conf','config','jdk','modules','htdocs','icons','error','cgi-bin','misc','releases','etc','plugins','escript')) {{ \
              $pSub = Join-Path (Split-Path $found.DirectoryName -Parent) $sub; \
              if (Test-Path $pSub) {{ Copy-Item -Path $pSub -Destination '{root}' -Recurse -Force }}; \
          }}; \
@@ -910,6 +1033,7 @@ fn install_portable_zip(
          Remove-Item -Recurse -Force '{tmp_dir}' -ErrorAction SilentlyContinue",
         tmp_zip = tmp_zip.display().to_string().replace('\'', "''"),
         tmp_dir = tmp_dir.display().to_string().replace('\'', "''"),
+        extract_stmt = extract_stmt,
         exe = exe_name.replace('\'', "''"),
         dst = target_bin_dir.display().to_string().replace('\'', "''"),
         root = svc_root.display().to_string().replace('\'', "''"),
@@ -967,7 +1091,10 @@ fn resolve_github_zip_url(
                 if let Some(end_quote) = after_quote.find('"') {
                     let candidate = &after_quote[..end_quote];
                     let lower = candidate.to_ascii_lowercase();
-                    if lower.ends_with(".zip")
+                    let is_archive = lower.ends_with(".zip")
+                        || lower.ends_with(".tar.gz")
+                        || lower.ends_with(".tgz");
+                    if is_archive
                         && lower.contains(&needle)
                         && !lower.contains("busybox")
                     {
@@ -1116,11 +1243,16 @@ fn locate_installed_exe(exe_name: &str) -> Option<PathBuf> {
                         return Some(cand);
                     }
                 }
-                // Also inspect one nested level (e.g. Program Files\MySQL\MySQL Server 8.4\bin)
+                // Also inspect one nested level (e.g. Program Files\RedHat\Podman\podman.exe
+                // or Program Files\MySQL\MySQL Server 8.4\bin\mysqld.exe)
                 if let Ok(sub_entries) = std::fs::read_dir(&p) {
                     for se in sub_entries.flatten() {
                         let sp = se.path();
                         if sp.is_dir() {
+                            let direct_sp = sp.join(exe_name);
+                            if direct_sp.is_file() {
+                                return Some(direct_sp);
+                            }
                             let cand = sp.join("bin").join(exe_name);
                             if cand.is_file() {
                                 return Some(cand);

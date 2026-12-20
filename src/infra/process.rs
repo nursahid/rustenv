@@ -120,6 +120,12 @@ impl ProcessManager {
                 if let Some(sys_root) = ensure_dotnet_host_runtime(&exe) {
                     cmd.env("DOTNET_ROOT", sys_root);
                 }
+            } else if s.id == "copilotcli" {
+                // Isolate Copilot SEA extraction cache inside RustEnv so broken
+                // user AppData\Local\copilot NTFS junctions never fail with errno -4094.
+                let cache_dir = crate::model::binary_dir().join("copilotcli").join("cache");
+                let _ = std::fs::create_dir_all(&cache_dir);
+                cmd.env("LOCALAPPDATA", &cache_dir);
             }
             cmd.arg(ver_arg).stdin(Stdio::null());
             #[cfg(windows)]
@@ -885,6 +891,50 @@ fn apply_default_args(cmd: &mut Command, s: &Service, exe: &Path) {
                     "--dir",
                     &data_dir.display().to_string(),
                 ]);
+            }
+        }
+        "elasticsearch" => {
+            let conf_dir = svc_root.join("config");
+            let data_dir = crate::model::service_data_dir("elasticsearch");
+            let logs_dir = svc_root.join("logs");
+            let _ = std::fs::create_dir_all(&conf_dir);
+            let _ = std::fs::create_dir_all(&data_dir);
+            let _ = std::fs::create_dir_all(&logs_dir);
+            let yml = conf_dir.join("elasticsearch.yml");
+            if !yml.is_file() {
+                let _ = std::fs::write(
+                    &yml,
+                    format!(
+                        "cluster.name: rustenv-local\n\
+                         node.name: node-1\n\
+                         network.host: 127.0.0.1\n\
+                         http.port: {}\n\
+                         path.data: {}\n\
+                         path.logs: {}\n\
+                         discovery.type: single-node\n\
+                         xpack.security.enabled: false\n",
+                        if s.port != 0 { s.port } else { 9200 },
+                        data_dir.display().to_string().replace('\\', "/"),
+                        logs_dir.display().to_string().replace('\\', "/"),
+                    ),
+                );
+            }
+            let jvm_opts = conf_dir.join("jvm.options");
+            if !jvm_opts.is_file() {
+                let _ = std::fs::write(&jvm_opts, "-Xms256m\n-Xmx512m\n");
+            }
+            cmd.env("ES_PATH_CONF", &conf_dir);
+            // If bundled ES jdk/ is missing, point ES_JAVA_HOME to RustEnv's Java JDK
+            // (Elasticsearch ignores JAVA_HOME and requires ES_JAVA_HOME).
+            if !svc_root.join("jdk").join("bin").join("java.exe").is_file() {
+                let rustenv_jdk = crate::model::binary_dir().join("java");
+                if rustenv_jdk.join("bin").join("java.exe").is_file() {
+                    cmd.env("ES_JAVA_HOME", &rustenv_jdk);
+                } else if let Ok(jh) = std::env::var("JAVA_HOME") {
+                    if !jh.trim().is_empty() {
+                        cmd.env("ES_JAVA_HOME", jh.trim());
+                    }
+                }
             }
         }
         "memcached" if s.port != 0 => {
